@@ -1,0 +1,87 @@
+.app {
+    --ink: #252522;
+    --muted: #68665f;
+    --paper: #f7f6f2;
+    --surface: #efede7;
+    --line: #d6d3ca;
+    flex-grow: 1;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-size: 16px;
+}
+.page { flex-grow: 1; min-height: 0; }
+Label { white-space: normal; flex-shrink: 0; }
+.header { flex-direction: row; align-items: center; padding: 16px 20px 4px; flex-shrink: 0; }
+.title { font-size: 27px; -unity-font-style: bold; flex-grow: 1; }
+.status { color: var(--muted); font-size: 13px; margin: 0 20px 14px; flex-shrink: 0; }
+.content-scroll { flex-grow: 1; min-height: 0; overflow: hidden; }
+.unity-scroll-view__content-viewport { overflow: hidden; flex-grow: 1; }
+.content { padding: 8px 20px 24px; flex-shrink: 0; flex-grow: 0; }
+.unity-scroll-view__content-container { flex-shrink: 0; }
+.copy { margin-bottom: 20px; color: var(--muted); }
+.hero-title { font-size: 28px; -unity-font-style: bold; margin: 12px 0 16px; }
+.section-title { font-size: 19px; -unity-font-style: bold; margin: 20px 0 12px; }
+.row-title { font-size: 18px; -unity-font-style: bold; margin-bottom: 6px; }
+.meta { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.action {
+    min-height: 48px; flex-shrink: 0;
+    padding: 12px 16px; margin: 0 0 8px;
+    border-width: 1px; border-color: var(--line); border-radius: 12px;
+    background-color: white; background-image: none;
+    color: var(--ink); font-size: 16px;
+    -unity-text-align: middle-center; white-space: normal;
+}
+.action:active { background-color: #dedbd2; }
+.action:focus { border-color: #58564d; border-width: 2px; }
+.primary { background-color: var(--ink); color: white; min-height: 52px; border-color: var(--ink); -unity-font-style: bold; }
+.primary:active { background-color: #49483f; }
+.secondary { background-color: var(--surface); }
+.text-action { background-color: transparent; border-width: 0; -unity-text-align: middle-left; padding-left: 0; margin-top: 8px; }
+.nav { background-color: transparent; border-width: 0; padding: 8px 12px 8px 0; margin: 0 8px 0 0; font-size: 15px; }
+.footer { padding: 12px 20px 12px; border-top-width: 1px; border-top-color: var(--line); background-color: var(--paper); flex-shrink: 0; }
+.footer .action { margin-bottom: 0; }
+.project-row { border-width: 0; border-bottom-width: 1px; border-bottom-color: var(--line); border-radius: 0; padding: 20px 0; margin: 0; background-color: transparent; align-items: flex-start; -unity-text-align: middle-left; }
+.empty { padding: 24px 0; margin-bottom: 12px; }
+.field { margin-bottom: 16px; flex-shrink: 0; min-height: 78px; }
+.field-row { flex-direction: row; flex-shrink: 0; margin-right: -8px; }
+.field-row > .field { flex-grow: 1; flex-basis: 0; min-width: 0; margin-right: 8px; }
+.field-label { font-size: 14px; margin-bottom: 8px; color: var(--muted); }
+.input { margin: 0; min-height: 48px; flex-shrink: 0; }
+.input > .unity-base-field__input { background-color: white; border-radius: 10px; border-width: 1px; border-color: var(--line); padding: 12px 14px; min-height: 48px; color: var(--ink); font-size: 16px; }
+.input > .unity-base-field__input:focus { border-color: var(--ink); border-width: 2px; }
+.input .unity-text-element { color: var(--ink); -unity-text-align: middle-left; }
+.field-error { color: #a32b24; margin-top: 6px; font-size: 14px; }
+.note { background-color: var(--surface); padding: 16px; margin: 16px 0; font-size: 14px; color: var(--muted); border-left-width: 2px; border-left-color: #aaa38f; flex-shrink: 0; }
+.notice { background-color: #e9e6dc; padding: 12px 20px; margin-bottom: 8px; font-size: 14px; flex-shrink: 0; }
+.review-row { padding: 18px 0; border-bottom-width: 1px; border-bottom-color: var(--line); flex-shrink: 0; }
+.review-title { font-size: 16px; -unity-font-style: bold; margin-bottom: 8px; }
+.toolbar { flex-direction: row; align-items: center; justify-content: space-between; padding: 0 20px 10px; flex-shrink: 0; }
+.segments { flex-direction: row; background-color: var(--surface); border-radius: 10px; padding: 3px; margin-bottom: 16px; flex-shrink: 0; }
+.toolbar .segments { margin-bottom: 0; }
+.segment { flex-grow: 1; border-width: 0; border-radius: 8px; padding: 10px 16px; background-color: transparent; margin: 0; }
+.selected { background-color: var(--ink); color: white; }
+.preview { background-color: #e8e6de; overflow: hidden; flex-shrink: 0; }
+.editor-preview { height: 30%; min-height: 150px; max-height: 300px; margin: 0 20px 8px; border-radius: 12px; }
+.form-preview { height: 180px; margin: 4px 0 8px; border-radius: 12px; }
+.preview-image { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.section-row { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.section-row .section-title { margin-top: 8px; flex-grow: 1; }
+.furniture-strip { margin-bottom: 16px; flex-shrink: 0; overflow: hidden; }
+.furniture-strip .unity-scroll-view__content-container { flex-direction: row; }
+.chip { margin: 0 8px 0 0; padding: 10px 16px; }
+.keyboard-open .editor-preview { height: 100px; min-height: 100px; }
+.keyboard-open .form-preview { display: none; }
+.keyboard-open .hero-title { margin-top: 0; }
+.app.ar-mode { background-color: transparent; }
+.ar-surface { background-color: var(--paper); }
+.ar-mode .status { margin: 0; padding: 0 20px 12px; }
+.ar-viewport { flex-grow: 1; min-height: 180px; }
+.ar-target { position: absolute; left: 50%; top: 50%; margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; font-size: 30px; color: white; background-color: rgba(37,37,34,.65); border-radius: 20px; -unity-text-align: middle-center; }
+.ar-readout { position: absolute; left: 20px; right: 20px; bottom: 12px; color: white; background-color: rgba(37,37,34,.80); padding: 10px; border-radius: 8px; font-size: 13px; }
+.ar-controls { flex-grow: 0; max-height: 260px; min-height: 140px; background-color: var(--paper); }
+.ar-start { flex-grow: 1; }
+.ar-edit { flex-shrink: 0; }
+.action:disabled { opacity: .45; }
+.footer-actions { flex-direction: row; }
+.footer-actions > .action { flex-grow: 1; flex-basis: 0; }
+.footer-actions > .secondary { margin-right: 8px; }

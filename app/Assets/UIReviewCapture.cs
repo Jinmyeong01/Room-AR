@@ -1,0 +1,130 @@
+#if UNITY_STANDALONE_WIN && DEVELOPMENT_BUILD
+using System;
+using System.Collections;
+using System.IO;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.UIElements;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+public class UIReviewCapture : MonoBehaviour
+{
+    RoomPrototype app;
+    string output;
+    RenderTexture uiTexture;
+    const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "--ui-review");
+        if (i >= 0 && i + 1 < args.Length) {
+            Application.runInBackground = true;
+            var capture = new GameObject("UI review capture").AddComponent<UIReviewCapture>();
+            capture.output = args[i + 1];
+        }
+    }
+    object Call(string name, params object[] args) => typeof(RoomPrototype).GetMethod(name, Private).Invoke(app, args);
+    void Set(string name, object value) => typeof(RoomPrototype).GetField(name, Private).SetValue(app, value);
+    object Get(string name) => typeof(RoomPrototype).GetField(name, Private).GetValue(app);
+    IEnumerator Start()
+    {
+        Directory.CreateDirectory(output);
+        yield return new WaitForSeconds(2);
+        app = FindFirstObjectByType<RoomPrototype>();
+        Application.runInBackground = true;
+        uiTexture = new RenderTexture(Screen.width, Screen.height, 24);
+        uiTexture.Create();
+        app.GetComponent<UIDocument>().panelSettings.targetTexture = uiTexture;
+        yield return Shot("01-projects");
+        var data = new RoomData { name = "나의 작업실" };
+        data.furniture.Add(new FurnitureData());
+        data.furniture.Add(new FurnitureData { name = "의자", type = "의자", w = .5f, d = .5f, h = .85f, x = 1, z = 1.8f });
+        Set("data", data); Set("dirty", true);
+        Call("Go", 2); yield return Shot("02-room");
+        Call("Go", 3); yield return Shot("03-furniture");
+        Call("Go", 4); yield return Shot("04-editor");
+        var editorBody = (VisualElement)Get("body");
+        var editorScroll = editorBody.GetFirstAncestorOfType<ScrollView>();
+        editorScroll.scrollOffset = new Vector2(0, 250);
+        yield return Shot("04-editor-scrolled");
+        Set("sizeTab", true); Call("Draw"); yield return Shot("04-editor-size");
+        var root = (VisualElement)Get("root");
+        var widths = root.Query<FloatField>().ToList();
+        widths[0].value = 1.5f;
+        Require(Mathf.Approximately(data.furniture[0].w, 1.5f), "Width callback updates same furniture");
+        Set("sizeTab", false); Call("Draw");
+        var positions = root.Query<FloatField>().ToList();
+        positions[0].value = 1.6f; positions[1].value = 1.2f; positions[2].value = 35;
+        Require(data.furniture[0].x == 1.6f && data.furniture[0].z == 1.2f && data.furniture[0].yaw == 35, "Position and rotation callbacks");
+        string before = JsonUtility.ToJson(data);
+        Set("top", true); Call("Draw");
+        Require(before == JsonUtility.ToJson(data), "2D/3D view preserves data");
+        yield return Shot("04-editor-plan");
+        data.furniture[1].removed = true; Call("Draw");
+        yield return Shot("04-editor-removed");
+        Call("Go", 5); yield return Shot("05-review");
+        int revision = data.layoutRevision;
+        Require((bool)Call("Save"), "Save success");
+        Require(data.layoutRevision == revision + 1, "Dirty save increments revision");
+        string file = Path.Combine(Application.persistentDataPath, data.projectId + ".json");
+        var loaded = JsonUtility.FromJson<RoomData>(File.ReadAllText(file));
+        Require(JsonUtility.ToJson(data) == JsonUtility.ToJson(loaded), "Save round trip retains IDs, dimensions, transforms, removal, revision");
+        Require((bool)Call("Save") && data.layoutRevision == revision + 1, "Unchanged save keeps revision");
+        yield return Shot("05-saved");
+        Call("Go", 6); yield return Shot("06-ar");
+        var ar = (RoomARSession)Get("ar");
+        int arRevision = data.arRevision;
+        ar.Begin(data.w, data.d);
+        yield return new WaitForSeconds(.5f);
+        Require(!ar.Live && !ar.Busy && data.arRevision == arRevision, "Unsupported desktop AR preserves data and never claims confirmation");
+        yield return Shot("06-ar-unsupported");
+        Call("Go", 1); yield return Shot("01-projects-saved");
+        File.WriteAllText(Path.Combine(output, "validation.txt"), "PASS: UI numeric callbacks; 2D/3D data invariance; save/reload full JSON; dirty/clean revision behavior.\nScreenshots are Windows player at portrait aspect, not Android device captures.");
+        foreach (var suffix in new[] { "", ".bak", ".tmp" }) if (File.Exists(file + suffix)) File.Delete(file + suffix);
+        Application.Quit(0);
+    }
+    IEnumerator Shot(string name)
+    {
+        yield return new WaitForSeconds(.5f);
+        var renderingCamera = (Camera)Get("cam");
+        if (renderingCamera.enabled && renderingCamera.targetTexture != null) {
+            RenderPipeline.SubmitRenderRequest(renderingCamera, new UniversalRenderPipeline.SingleCameraRequest { destination = renderingCamera.targetTexture });
+            ((Image)Get("previewImage")).MarkDirtyRepaint();
+        }
+        yield return null;
+        var preview = (VisualElement)Get("preview");
+        var previewImage = (Image)Get("previewImage");
+        var camera = (Camera)Get("cam");
+        Debug.Log($"UI REVIEW GEOMETRY {name}: preview={preview?.worldBound}, image={previewImage?.worldBound}, texture={previewImage?.image}, cameraEnabled={camera.enabled}, target={camera.targetTexture}");
+        RenderTexture.active = uiTexture;
+        var image = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+        image.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+        image.Apply();
+        RenderTexture.active = null;
+        var pixels = image.GetPixels32();
+        int stride = (image.width * 3 + 3) & ~3;
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(output, name + ".bmp")))) {
+            writer.Write((ushort)0x4d42); writer.Write(54 + stride * image.height);
+            writer.Write(0); writer.Write(54); writer.Write(40);
+            writer.Write(image.width); writer.Write(image.height);
+            writer.Write((ushort)1); writer.Write((ushort)24);
+            writer.Write(0); writer.Write(stride * image.height);
+            writer.Write(2835); writer.Write(2835); writer.Write(0); writer.Write(0);
+            for (int y = 0; y < image.height; y++) {
+                for (int x = 0; x < image.width; x++) {
+                    var c = pixels[y * image.width + x]; writer.Write(c.b); writer.Write(c.g); writer.Write(c.r);
+                }
+                for (int p = image.width * 3; p < stride; p++) writer.Write((byte)0);
+            }
+        }
+        Destroy(image);
+    }
+    void Require(bool condition, string message)
+    {
+        if (!condition) { File.WriteAllText(Path.Combine(output, "FAILED.txt"), message); Application.Quit(1); throw new Exception(message); }
+        Debug.Log("UI REVIEW PASS: " + message);
+    }
+}
+#endif

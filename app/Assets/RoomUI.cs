@@ -1,0 +1,317 @@
+using System;
+using System.IO;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+public partial class RoomPrototype
+{
+    VisualElement page, footer, preview;
+    Label notice;
+    Image previewImage;
+    RenderTexture previewTexture;
+    bool sizeTab, renameFurniture;
+    string lastMessage;
+    float noticeUntil;
+
+    void Start()
+    {
+        foreach (var c in FindObjectsByType<Camera>(FindObjectsSortMode.None)) c.gameObject.SetActive(false);
+        cam = new GameObject("Design Camera").AddComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(.91f, .90f, .87f);
+        cam.depth = -1;
+        screenCamera = new GameObject("UI Background Camera").AddComponent<Camera>();
+        screenCamera.clearFlags = CameraClearFlags.SolidColor;
+        screenCamera.backgroundColor = new Color(.969f, .965f, .949f);
+        screenCamera.cullingMask = 0;
+        var light = new GameObject("Sun").AddComponent<Light>();
+        light.type = LightType.Directional;
+        light.transform.rotation = Quaternion.Euler(45, -35, 0);
+        world = new GameObject("Room").transform;
+        var doc = gameObject.AddComponent<UIDocument>();
+        var panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+        panel.referenceResolution = new Vector2Int(360, 780);
+        panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+        panel.match = 0;
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("RoomTheme");
+        doc.panelSettings = panel;
+        root = doc.rootVisualElement;
+        root.AddToClassList("app");
+        root.style.unityFontDefinition = FontDefinition.FromFont(Resources.Load<Font>("Korean"));
+        message = "";
+        root.RegisterCallback<GeometryChangedEvent>(_ => ApplySafeArea());
+        Draw();
+    }
+
+    VisualElement Box(VisualElement parent, string cls)
+    {
+        var v = new VisualElement(); foreach (var c in cls.Split(' ')) v.AddToClassList(c); parent.Add(v); return v;
+    }
+    Label Label(VisualElement parent, string text, string cls = "copy")
+    {
+        var l = new Label(text); foreach (var c in cls.Split(' ')) l.AddToClassList(c); parent.Add(l); return l;
+    }
+    UnityEngine.UIElements.Button Action(VisualElement parent, string text, System.Action action, string cls = "secondary")
+    {
+        var b = new UnityEngine.UIElements.Button(action) { text = text };
+        b.AddToClassList("action"); foreach (var c in cls.Split(' ')) b.AddToClassList(c); parent.Add(b); return b;
+    }
+    void Text(string text) => Label(body, text);
+    void Number(string label, float value, Action<float> change)
+    {
+        var wrap = Box(body, "field"); Label(wrap, label, "field-label");
+        var f = new FloatField { value = value, isDelayed = true }; f.AddToClassList("input"); wrap.Add(f);
+        var error = Label(wrap, "", "field-error"); error.style.display = DisplayStyle.None;
+        f.RegisterValueChangedCallback(e => {
+            if (screen == 8 && !ARCanEdit) { f.SetValueWithoutNotify(e.previousValue); message = "추적과 기준점을 다시 확인해 주세요."; return; }
+            if (float.IsNaN(e.newValue) || float.IsInfinity(e.newValue)) {
+                error.text = "유효한 숫자를 입력하세요.";
+                error.style.display = DisplayStyle.Flex; return;
+            }
+            error.style.display = DisplayStyle.None;
+            change(e.newValue); dirty = true; Rebuild();
+            // Show the model's accepted value after its existing range clamp.
+            RefreshAcceptedValue(f, label);
+        });
+        f.RegisterCallback<FocusInEvent>(_ => wrap.schedule.Execute(() => {
+            var scroll = wrap.GetFirstAncestorOfType<ScrollView>(); scroll?.ScrollTo(wrap);
+        }).ExecuteLater(250));
+    }
+    void RefreshAcceptedValue(FloatField field, string label)
+    {
+        if (screen == 2) {
+            if (label.StartsWith("너비")) field.SetValueWithoutNotify(data.w);
+            if (label.StartsWith("깊이")) field.SetValueWithoutNotify(data.d);
+            if (label.StartsWith("높이")) field.SetValueWithoutNotify(data.h);
+        } else if (data.furniture.Count > 0) {
+            var f = data.furniture[selected];
+            if (label.StartsWith("너비")) field.SetValueWithoutNotify(f.w);
+            if (label.StartsWith("깊이")) field.SetValueWithoutNotify(f.d);
+            if (label.StartsWith("높이")) field.SetValueWithoutNotify(f.h);
+        }
+    }
+    void Name(string label, string value, Action<string> change)
+    {
+        var wrap = Box(body, "field"); Label(wrap, label, "field-label");
+        var f = new TextField { value = value }; f.AddToClassList("input"); wrap.Add(f);
+        f.RegisterValueChangedCallback(e => { change(e.newValue); dirty = true; });
+        f.RegisterCallback<FocusInEvent>(_ => wrap.schedule.Execute(() => {
+            wrap.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(wrap);
+        }).ExecuteLater(250));
+    }
+    void Go(int n) {
+        if (n < 6 || n > 8) { ar?.End(); if (screenCamera != null) screenCamera.enabled = true; }
+        screen = n; message = ""; Draw();
+    }
+    void Projects()
+    {
+        if (dirty) { Go(5); message = "변경 사항을 저장하거나 배치 편집을 계속하세요."; }
+        else Go(1);
+    }
+    void Draw()
+    {
+        if (screen >= 6 && screen <= 8) { ARScreen(); return; }
+        root.RemoveFromClassList("ar-mode");
+        root.Clear(); preview = null; previewImage = null;
+        page = Box(root, "page");
+        var header = Box(page, "header");
+        if (screen != 1) Action(header, "목록", Projects, "nav");
+        var titles = new[] { "", "내 공간", "방 구성", "가구 추가", "배치 편집", "검토 · 저장", "AR 준비", "기준점 맞추기", "AR 확인 · 수정", "결과 요약" };
+        Label(header, titles[screen], "title");
+        status = Label(page, "", "status");
+        notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
+
+        if (screen == 4) {
+            var toolbar = Box(page, "toolbar");
+            var mode = Box(toolbar, "segments");
+            Action(mode, "평면", () => { top = true; Draw(); }, top ? "segment selected" : "segment");
+            Action(mode, "3D", () => { top = false; Draw(); }, !top ? "segment selected" : "segment");
+            Label(toolbar, $"{data.w:0.##} × {data.d:0.##} m", "meta");
+            AddPreview(page, true);
+        }
+
+        var scroll = new ScrollView(ScrollViewMode.Vertical);
+        scroll.AddToClassList("content-scroll"); scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+        page.Add(scroll); body = scroll.contentContainer; body.AddToClassList("content");
+        footer = Box(page, "footer");
+        switch (screen) {
+            case 1: Home(); break;
+            case 2: RoomForm(); break;
+            case 3: FurnitureTypes(); break;
+            case 4: EditorForm(); break;
+            case 5: ReviewScreen(); break;
+            case 9: ReviewScreen(); break;
+        }
+        Rebuild(); ApplySafeArea();
+    }
+    void Home()
+    {
+        Label(body, "나에게 맞는 공간을\n만들어 보세요.", "hero-title");
+        Text("방 치수부터 가구 배치까지, 한곳에서.");
+        Label(body, "저장한 프로젝트", "section-title");
+        int count = 0;
+        foreach (var file in Directory.GetFiles(Application.persistentDataPath, "*.json")) {
+            try {
+                var saved = JsonUtility.FromJson<RoomData>(File.ReadAllText(file));
+                if (saved == null || saved.schemaVersion != 1) continue;
+                var b = Action(body, "", () => { data = saved; dirty = false; selected = 0; Go(4); }, "project-row");
+                Label(b, saved.name, "row-title");
+                Label(b, $"{saved.w:0.##} × {saved.d:0.##} m  ·  가구 {saved.furniture.Count}개", "meta");
+                Label(b, $"저장본 v{saved.layoutRevision}  ·  이어서 편집", "meta");
+                count++;
+            } catch { }
+        }
+        if (count == 0) {
+            var empty = Box(body, "empty");
+            Label(empty, "아직 저장한 공간이 없어요", "row-title");
+            Label(empty, "첫 방을 만들거나 샘플로 시작해 보세요.", "meta");
+        }
+        Action(body, "샘플 방 체험", () => {
+            data = new RoomData { name = "샘플 방 · 예시 치수" };
+            data.furniture.Add(new FurnitureData());
+            data.furniture.Add(new FurnitureData { name = "의자", type = "의자", w = .5f, d = .5f, h = .85f, x = 1, z = 1.8f });
+            dirty = true; Go(4);
+        }, "text-action");
+        Label(body, "프로젝트는 이 기기에 저장됩니다.", "meta");
+        Action(footer, "새 프로젝트", () => { data = new RoomData(); dirty = true; Go(2); }, "primary");
+    }
+    void RoomForm()
+    {
+        Text("직접 측정한 치수로 방의 기본 형태를 만듭니다.");
+        Name("프로젝트명", data.name, v => data.name = v);
+        AddPreview(body, false);
+        Label(body, "방 크기", "section-title");
+        Number("너비 (m)", data.w, v => data.w = Mathf.Clamp(v, .5f, 30));
+        Number("깊이 (m)", data.d, v => data.d = Mathf.Clamp(v, .5f, 30));
+        Number("높이 (m)", data.h, v => data.h = Mathf.Clamp(v, .5f, 10));
+        Label(body, "직사각형 방 기준 · 1 m = 100 cm", "meta");
+        Label(body, "도면 AI 분석은 아직 연결되지 않았습니다. 직접 입력으로 계속할 수 있습니다.", "note");
+        Action(footer, "가구 등록으로", () => Go(3), "primary");
+    }
+    void FurnitureTypes()
+    {
+        Text("추가할 가구를 선택하세요. 추가 후 크기와 위치를 수정할 수 있습니다.");
+        foreach (var type in new[] { "책상", "의자", "침대" }) {
+            var t = type;
+            var b = Action(body, "", () => {
+                data.furniture.Add(new FurnitureData { name = t, type = t, w = t == "의자" ? .5f : 1.2f, d = t == "침대" ? 2 : .6f, h = t == "침대" ? .4f : .8f });
+                selected = data.furniture.Count - 1; dirty = true; Go(4);
+            }, "project-row");
+            Label(b, t + " 추가", "row-title");
+            Label(b, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : "기본 침대 형상", "meta");
+        }
+        Label(body, "기본 치수는 추정값입니다. 제품 정보나 실측값으로 확인해 주세요.", "note");
+        Action(footer, "배치 편집으로", () => Go(4), "primary");
+    }
+    void EditorForm()
+    {
+        var row = Box(body, "section-row"); Label(row, $"가구 {data.furniture.Count}개", "section-title");
+        if (data.furniture.Count > 0) Action(row, renameFurniture ? "이름 접기" : "이름 변경", () => { renameFurniture = !renameFurniture; Draw(); }, "nav");
+        Action(row, "추가", () => Go(3), "nav");
+        var choices = new ScrollView(ScrollViewMode.Horizontal); choices.AddToClassList("furniture-strip");
+        choices.verticalScrollerVisibility = ScrollerVisibility.Hidden; body.Add(choices);
+        for (int i = 0; i < data.furniture.Count; i++) {
+            int index = i; var f = data.furniture[i];
+            Action(choices.contentContainer, f.name + (f.removed ? " · 제거 예정" : "") + (i == selected ? " · 선택됨" : ""),
+                () => { selected = index; Draw(); }, i == selected ? "chip selected" : "chip");
+        }
+        if (data.furniture.Count == 0) {
+            Label(body, "가구를 추가해 배치를 시작하세요.", "empty");
+        } else {
+            selected = Mathf.Clamp(selected, 0, data.furniture.Count - 1); var f = data.furniture[selected];
+            if (renameFurniture) Name("선택한 가구", f.name, v => f.name = v);
+            var tabs = Box(body, "segments");
+            Action(tabs, "위치 · 회전", () => { sizeTab = false; Draw(); }, !sizeTab ? "segment selected" : "segment");
+            Action(tabs, "크기", () => { sizeTab = true; Draw(); }, sizeTab ? "segment selected" : "segment");
+            if (sizeTab) {
+                Number("너비 (m)", f.w, v => f.w = Mathf.Clamp(v, .1f, 10));
+                Number("깊이 (m)", f.d, v => f.d = Mathf.Clamp(v, .1f, 10));
+                Number("높이 (m)", f.h, v => f.h = Mathf.Clamp(v, .1f, 5));
+                Label(body, "부위 형상은 유형 기본값을 사용합니다.", "meta");
+            } else {
+                var destination = body;
+                body = Box(destination, "field-row");
+                Number("가로 X (m)", f.x, v => f.x = v);
+                Number("세로 Z (m)", f.z, v => f.z = v);
+                body = destination;
+                Number("회전 (°)", f.yaw, v => f.yaw = v);
+            }
+            Action(body, f.removed ? "가구 복원" : "가상 제거", () => { f.removed = !f.removed; dirty = true; Draw(); }, "text-action");
+            Label(body, "가상 제거는 이 배치에서만 숨깁니다. 언제든 복원할 수 있습니다.", "meta");
+        }
+        Action(body, "방 치수 수정", () => Go(2), "text-action");
+        Action(footer, "검토 · 저장", () => Go(5), "primary");
+    }
+    void ReviewScreen()
+    {
+        Text("입력한 치수를 기준으로 확인한 내용입니다.");
+        Label(body, data.name, "section-title");
+        Label(body, $"{data.w:0.##} × {data.d:0.##} m  ·  가구 {data.furniture.Count}개", "meta");
+        Label(body, "확인할 항목", "section-title");
+        foreach (var line in Review().Split('\n')) {
+            var parts = line.Split(new[] { ": " }, 2, StringSplitOptions.None);
+            var item = Box(body, "review-row");
+            if (parts.Length == 2) {
+                Label(item, parts[0], "review-title");
+                Label(item, parts[1], "meta");
+            } else Label(item, line, "meta");
+        }
+        Label(body, "AR 확인: " + (!dirty && data.arRevision == data.layoutRevision ? "현재 리비전 확인" : dirty && data.arRevision > 0 ? "배치 변경 · 다시 확인 필요" : "미확인"), "review-row");
+        Label(body, "검토 결과와 AR 확인 여부는 별개입니다. 추정 치수는 실제 값으로 확인해 주세요.", "note");
+        Action(body, "배치 편집으로", () => Go(4), "text-action");
+        Label(body, "앱 데이터를 삭제하면 저장한 프로젝트도 삭제됩니다.", "meta");
+        footer.AddToClassList("footer-actions");
+        Action(footer, "기기에 저장", () => Save(), "secondary");
+        Action(footer, "AR로 확인", RequestAR, "primary");
+    }
+    void AddPreview(VisualElement parent, bool editor)
+    {
+        preview = Box(parent, editor ? "preview editor-preview" : "preview form-preview");
+        previewImage = new Image { scaleMode = ScaleMode.StretchToFill, pickingMode = PickingMode.Ignore };
+        previewImage.AddToClassList("preview-image"); preview.Add(previewImage);
+        preview.RegisterCallback<GeometryChangedEvent>(_ => ResizePreview());
+        ResizePreview();
+    }
+    void ResizePreview()
+    {
+        if (preview == null || previewImage == null || cam == null) return;
+        var r = preview.contentRect;
+        if (r.width < 1 || r.height < 1 || float.IsNaN(r.width)) return;
+        int w = Mathf.Clamp(Mathf.CeilToInt(r.width * 2), 64, 1600), h = Mathf.Clamp(Mathf.CeilToInt(r.height * 2), 64, 1200);
+        if (previewTexture == null || previewTexture.width != w || previewTexture.height != h) {
+            cam.targetTexture = null;
+            if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
+            previewTexture = new RenderTexture(w, h, 24); previewTexture.Create();
+        }
+        cam.targetTexture = previewTexture; previewImage.image = previewTexture; cam.rect = new Rect(0, 0, 1, 1);
+        cam.aspect = (float)w / h;
+    }
+    void ApplySafeArea()
+    {
+        if (root == null || Screen.width == 0) return;
+        float scale = 360f / Screen.width; var safe = Screen.safeArea;
+        root.style.paddingTop = (Screen.height - safe.yMax) * scale;
+        root.style.paddingLeft = safe.xMin * scale;
+        root.style.paddingRight = (Screen.width - safe.xMax) * scale;
+        float keyboard = TouchScreenKeyboard.visible ? TouchScreenKeyboard.area.height : 0;
+        root.style.paddingBottom = Mathf.Max(safe.yMin, keyboard) * scale;
+        root.EnableInClassList("keyboard-open", TouchScreenKeyboard.visible);
+    }
+    void Update()
+    {
+        ApplySafeArea();
+        RefreshARUI();
+        if (status != null) status.text = screen == 1 ? "ROOM / AR" : data.name + "  ·  " + (dirty ? "미저장 변경" : "저장본 v" + data.layoutRevision);
+        if (message != lastMessage) { lastMessage = message; noticeUntil = Time.unscaledTime + 6; }
+        if (notice != null) {
+            notice.text = message;
+            bool persistent = message.Contains("실패") || message.Contains("입력") || message.Contains("저장하거나");
+            notice.style.display = !string.IsNullOrEmpty(message) && (persistent || Time.unscaledTime < noticeUntil) ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+    }
+    void OnDestroy()
+    {
+        if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
+    }
+}
