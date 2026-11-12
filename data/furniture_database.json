@@ -1,0 +1,85 @@
+{
+"project_name": "3D Design & AR Furniture Placement System",
+"data_part_owner": "김승민",
+"unit": "mm",
+"furniture_database": [
+{
+"id": "bed_ss_01",
+"category": "bed",
+"name": "슈퍼싱글 프레임형 침대",
+"static_dimensions": {
+"width_mm": 1100,
+"depth_mm": 2000,
+"total_height_mm": 500 //매트리스 상단까지의 총 높이
+},
+"components": {
+"frame_clearance_bottom_mm": 150 //프레임 하부 빈 공간 높이(청소기나 하부 수납 간섭 판정)
+},
+"dynamic_space": {
+"required_clearance_mm": 500,
+"collision_type": "bounding_box_strict",
+"description": "측면/하단 통로 및 이불 정리를 위한 최소 통행 공간"
+}
+},
+{
+"id": "storage_wardrobe_01",
+"category": "storage",
+"name": "여닫이 2단 옷장",
+"static_dimensions": {
+"width_mm": 800,
+"depth_mm": 600,
+"total_height_mm": 1800
+},
+"components": {
+"door_type": "swing",
+"swing_radius_mm": 800,
+"drawer_pull_out_depth_mm": 400
+},
+"dynamic_space": {
+"required_clearance_mm": 800,
+"collision_type": "directional_arc",
+"description": "전방 도어 열림 및 서랍 인출을 위한 간섭 구역"
+}
+},
+{
+"id": "desk_standard_01",
+"category": "desk",
+"name": "일반 오피스 책상",
+"static_dimensions": {
+"width_mm": 1200,
+"depth_mm": 600,
+"total_height_mm": 750  //상판 위쪽까지의 총 높이
+},
+"components": {
+"leg_clearance_width_mm": 1000,
+"leg_clearance_height_mm": 680 //바닥부터 상판하단까지의 높이(의자 팔걸이나 사람 무릎이 걸리는지 판정하는 하부 공간 치수)
+},
+"dynamic_space": {
+"required_clearance_mm": 600,
+"collision_type": "interactive_zone",
+"description": "전방 착석 및 무릎 공간 (의자 동적 공간과 연동)"
+}
+},
+{
+  "id": "chair_office_01",
+  "category": "chair",
+  "name": "사무용 메쉬 의자",
+  "static_dimensions": {
+    "width_mm": 600,
+    "depth_mm": 600,
+    "total_height_mm": 1100 // 등받이 최상단까지의 높이 (전체 수직 부피 판정)
+  },
+  "components": {
+    "seat_height_mm": 450, // 좌판(앉는 면) 높이 (책상 하부로 들어갈 수 있는지 판정하는 핵심 부품 치수)
+    "armrest_height_mm": 680, // 팔걸이 상단 높이 (책상 하부 클리어런스 높이와 비교용)
+    "armrest_length_mm": 250, // [추가] 팔걸이의 앞뒤 길이 (책상 아래로 밀어 넣을 때 깊이 간섭 판정용)
+    "corner_detection_points": 4
+  },
+  "dynamic_space": {
+    "required_clearance_mm": 500,
+    "collision_type": "movable_footprint",
+    "description": "후방 인출 및 착석 시 이동 공간 (책상 전방 공간과 공유)"
+  }
+}
+]
+}
