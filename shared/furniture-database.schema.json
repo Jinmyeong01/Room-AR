@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://room-ar.example/schemas/furniture-database.schema.json",
+  "title": "Room-AR furniture database",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schema_version",
+    "project_name",
+    "unit",
+    "pipeline_contract",
+    "furniture_database"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "2.0"
+    },
+    "project_name": {
+      "const": "Room-AR"
+    },
+    "data_part_owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "unit": {
+      "const": "mm"
+    },
+    "pipeline_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_source",
+        "official_3d_assets_allowed",
+        "minimum_valid_views",
+        "recommended_valid_view_range",
+        "preserve_internal_voids",
+        "geometry_outputs"
+      ],
+      "properties": {
+        "input_source": {
+          "const": "public_product_page_images_and_dimensions"
+        },
+        "official_3d_assets_allowed": {
+          "const": false
+        },
+        "minimum_valid_views": {
+          "type": "integer",
+          "minimum": 3
+        },
+        "recommended_valid_view_range": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 4
+            },
+            {
+              "type": "integer",
+              "minimum": 4
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "preserve_internal_voids": {
+          "const": true
+        },
+        "geometry_outputs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "visual_mesh",
+              "occupancy",
+              "collision_model"
+            ]
+          },
+          "minItems": 3,
+          "uniqueItems": true
+        }
+      }
+    },
+    "furniture_database": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/furniture"
+      }
+    }
+  },
+  "$defs": {
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "provisional",
+        "ready",
+        "completed",
+        "failed"
+      ]
+    },
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "depth",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "depth": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "view_id",
+        "source_url",
+        "eligible_for_reconstruction"
+      ],
+      "properties": {
+        "view_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "local_file": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "eligible_for_reconstruction": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "exclusion_reason": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "furniture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "name",
+        "source",
+        "input",
+        "reconstruction",
+        "collision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Z]+-[0-9]{3}$"
+        },
+        "category": {
+          "enum": [
+            "chair",
+            "desk",
+            "bed",
+            "wardrobe"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "product_url",
+            "article_number",
+            "collected_at_utc"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1
+            },
+            "product_url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "article_number": {
+              "type": "string",
+              "minLength": 1
+            },
+            "collected_at_utc": {
+              "$ref": "#/$defs/nullableString"
+            }
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "exterior_dimensions_mm",
+            "views"
+          ],
+          "properties": {
+            "exterior_dimensions_mm": {
+              "$ref": "#/$defs/dimensions"
+            },
+            "views": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "items"
+              ],
+              "properties": {
+                "status": {
+                  "$ref": "#/$defs/status"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/view"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "reconstruction": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "run_id",
+            "whole_object_detector",
+            "segmenter",
+            "optional_assistant_model",
+            "official_3d_asset_used",
+            "preserve_internal_voids",
+            "scale_source",
+            "artifacts"
+          ],
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/status"
+            },
+            "run_id": {
+              "$ref": "#/$defs/nullableString"
+            },
+            "whole_object_detector": {
+              "const": "GroundingDINO-T Swin-T OGC"
+            },
+            "segmenter": {
+              "const": "SAM ViT-B"
+            },
+            "optional_assistant_model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "official_3d_asset_used": {
+              "const": false
+            },
+            "preserve_internal_voids": {
+              "const": true
+            },
+            "scale_source": {
+              "const": "input.exterior_dimensions_mm"
+            },
+            "artifacts": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "visual_mesh",
+                "occupancy",
+                "collision_model"
+              ],
+              "properties": {
+                "visual_mesh": {
+                  "$ref": "#/$defs/nullableString"
+                },
+                "occupancy": {
+                  "$ref": "#/$defs/nullableString"
+                },
+                "collision_model": {
+                  "$ref": "#/$defs/nullableString"
+                }
+              }
+            }
+          }
+        },
+        "collision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "physical_geometry_source",
+            "representation_candidates",
+            "aabb_role",
+            "motion_zones"
+          ],
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/status"
+            },
+            "physical_geometry_source": {
+              "const": "reconstruction.artifacts.collision_model"
+            },
+            "representation_candidates": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "sparse_voxel",
+                  "sdf",
+                  "simplified_mesh"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "aabb_role": {
+              "const": "comparison_baseline_only"
+            },
+            "motion_zones": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
