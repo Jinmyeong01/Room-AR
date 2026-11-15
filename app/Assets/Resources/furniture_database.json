@@ -1,0 +1,124 @@
+{
+  "project_name": "3D Design & AR Furniture Placement System",
+  "data_part_owner": "김승민",
+  "unit": "mm",
+  "furniture_database": [
+    {
+      "id": "chair_millberget_10489392",
+      "category": "chair",
+      "name": "MILLBERGET 밀베리에트 회전의자, 무룸 베이지",
+      "source_url": "https://www.ikea.com/kr/ko/p/millberget-swivel-chair-murum-beige-10489392/",
+      "static_dimensions": {
+        "width_mm": 700,
+        "depth_mm": 700,
+        "total_height_mm": 1230,
+        "min_total_height_mm": 1100
+      },
+      "components": {
+        "seat_height_mm": 450,
+        "max_seat_height_mm": 580,
+        "seat_width_mm": 500,
+        "seat_depth_mm": 460,
+        "armrest_height_mm": null,
+        "armrest_length_mm": null,
+        "corner_detection_points": 4
+      },
+      "dynamic_space": {
+        "required_clearance_mm": 500,
+        "collision_type": "movable_footprint",
+        "description": "후방 인출 및 착석 시 이동 공간. 500 mm는 PR 예시를 따른 임시 기준값이며 제품 고유 제원이 아님."
+      },
+      "measurement_source_note": "IKEA 공식 제품 페이지와 사용자 제공 치수 이미지 기준. cm 값을 mm로 변환함."
+    },
+    {
+      "id": "desk_linnmon_adils_helmer_09620741",
+      "category": "desk",
+      "name": "LINNMON/ADILS + HELMER 책상·수납 조합, 화이트",
+      "article_number": "096.207.41",
+      "source_url": "https://www.ikea.com/kr/ko/p/linnmon-adils-helmer-desk-and-storage-combination-white-s09620741/",
+      "static_dimensions": {
+        "width_mm": 1000,
+        "depth_mm": 600,
+        "total_height_mm": null
+      },
+      "derived_dimensions": {
+        "nominal_total_height_mm": 734,
+        "derivation": "ADILS 다리 높이 700 mm + LINNMON 상판 두께 34 mm",
+        "status": "derived_unverified",
+        "note": "조합 상품의 공식 조립 높이 값은 확인되지 않아 참고 계산값으로만 기록."
+      },
+      "components": {
+        "tabletop": {
+          "name": "LINNMON 린몬 테이블상판",
+          "article_number": "003.617.56",
+          "quantity": 1,
+          "width_mm": 1000,
+          "depth_mm": 600,
+          "thickness_mm": 34,
+          "max_load_kg": 50
+        },
+        "legs": {
+          "name": "ADILS 아딜스 다리",
+          "article_number": "802.179.77",
+          "quantity": 4,
+          "height_mm": 700,
+          "diameter_mm": 40
+        },
+        "drawer_unit": {
+          "name": "HELMER 헬메르 이동식서랍유닛",
+          "article_number": "806.199.03",
+          "quantity": 1,
+          "width_mm": 280,
+          "depth_mm": 440,
+          "height_mm": 650,
+          "drawer_internal_width_mm": 220,
+          "drawer_internal_depth_mm": 370,
+          "max_load_kg": 5,
+          "max_load_per_drawer_kg": 1
+        }
+      },
+      "package_dimensions": {
+        "LINNMON": {
+          "width_mm": 600,
+          "height_mm": 30,
+          "length_mm": 1000,
+          "weight_kg": 4.81,
+          "quantity": 1
+        },
+        "ADILS": {
+          "width_mm": 120,
+          "height_mm": 60,
+          "length_mm": 750,
+          "weight_kg": 0.86,
+          "quantity": 4
+        },
+        "HELMER": {
+          "width_mm": 420,
+          "height_mm": 70,
+          "length_mm": 630,
+          "weight_kg": 11.44,
+          "quantity": 1
+        },
+        "note": "IKEA 조합 상품 페이지의 포장 정보. 제품 형상 치수와 분리."
+      },
+      "dynamic_space": {
+        "required_clearance_mm": null,
+        "collision_type": "interactive_zone",
+        "description": "책상 하부 무릎 공간 및 HELMER 서랍 인출 공간. 제품별 여유 거리는 미확인."
+      },
+      "images": {
+        "product": "https://www.ikea.com.tw/dairyfarm/tw/images/861/1486139_PE1002311_S5.jpg",
+        "tabletop": "https://www.ikea.com.tw/dairyfarm/tw/images/346/0734654_PE739562_S4.jpg",
+        "leg": "https://d2xjmi1k71iy2m.cloudfront.net/dairyfarm/id/images/451/1045176_PE842454_S4.jpg",
+        "drawer_unit": "https://www.ikea.com.tw/dairyfarm/tw/images/848/1484824_PE1001713_S5.jpg",
+        "image_source_note": "IKEA 공식 Taiwan/Indonesia 상품 이미지 CDN. 제품/부품 확인 페이지는 source_urls 참조."
+      },
+      "component_source_urls": {
+        "tabletop": "https://www.ikea.com/kr/ko/p/linnmon-table-top-white-00361756/",
+        "leg": "https://www.ikea.com/kr/ko/p/adils-leg-white-80217977/",
+        "drawer_unit": "https://www.ikea.com/kr/ko/p/helmer-drawer-unit-on-castors-white-80619903/"
+      },
+      "measurement_source_note": "IKEA Korea 공식 조합·부품 페이지 기준. 실제 부품 치수와 포장 치수를 분리했으며, 알 수 없는 조합 전체 높이와 사용 여유 공간은 null로 기록."
+    }
+  ]
+}

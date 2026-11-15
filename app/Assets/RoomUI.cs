@@ -128,7 +128,7 @@ public partial class RoomPrototype
             Action(mode, "평면", () => { top = true; Draw(); }, top ? "segment selected" : "segment");
             Action(mode, "3D", () => { top = false; Draw(); }, !top ? "segment selected" : "segment");
             Label(toolbar, $"{data.w:0.##} × {data.d:0.##} m", "meta");
-            AddPreview(page, true);
+            // Preview now follows the editor controls in the scrollable area.
         }
 
         var scroll = new ScrollView(ScrollViewMode.Vertical);
@@ -191,15 +191,27 @@ public partial class RoomPrototype
     }
     void FurnitureTypes()
     {
-        Text("추가할 가구를 선택하세요. 추가 후 크기와 위치를 수정할 수 있습니다.");
+        Text("추가할 제품을 선택하세요. 데이터베이스에 등록된 제품은 공개 제원으로 추가됩니다.");
+        Label(body, "제품 데이터베이스", "section-title");
+        var catalog = LoadFurnitureCatalog();
+        if (catalog.Length == 0) {
+            Label(body, "가구 데이터 파일을 불러오지 못했습니다. 기본 가구 유형을 사용할 수 있습니다.", "note");
+        }
+        foreach (var item in catalog) {
+            var selectedItem = item;
+            var button = Action(body, "", () => AddCatalogFurniture(selectedItem), "project-row");
+            Label(button, "IKEA " + item.name + " 추가", "row-title");
+            Label(button, CatalogSummary(item), "meta");
+        }
+        Label(body, "기본 가구 유형", "section-title");
         foreach (var type in new[] { "책상", "의자", "침대" }) {
             var t = type;
-            var b = Action(body, "", () => {
+            var button = Action(body, "", () => {
                 data.furniture.Add(new FurnitureData { name = t, type = t, w = t == "의자" ? .5f : 1.2f, d = t == "침대" ? 2 : .6f, h = t == "침대" ? .4f : .8f });
                 selected = data.furniture.Count - 1; dirty = true; Go(4);
             }, "project-row");
-            Label(b, t + " 추가", "row-title");
-            Label(b, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : "기본 침대 형상", "meta");
+            Label(button, t + " 추가", "row-title");
+            Label(button, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : "기본 침대 형상", "meta");
         }
         Label(body, "기본 치수는 추정값입니다. 제품 정보나 실측값으로 확인해 주세요.", "note");
         Action(footer, "배치 편집으로", () => Go(4), "primary");
@@ -242,6 +254,7 @@ public partial class RoomPrototype
         }
         Action(body, "방 치수 수정", () => Go(2), "text-action");
         Action(footer, "검토 · 저장", () => Go(5), "primary");
+        AddPreview(body, true);
     }
     void ReviewScreen()
     {
