@@ -1,0 +1,30 @@
+[
+  {
+    "id": "chair_millberget_10489392",
+    "name": "MILLBERGET 회전의자",
+    "type": "의자",
+    "widthMm": 700,
+    "depthMm": 700,
+    "heightMm": 1100,
+    "group": "연동 예시",
+    "seatMm": 450,
+    "seatWidthMm": 500,
+    "seatDepthMm": 460,
+    "componentNote": "최저 높이 기준 · 전체 1100~1230 mm / 좌판 450~580 mm"
+  },
+  {
+    "id": "desk_linnmon_adils_helmer_09620741",
+    "name": "LINNMON/ADILS + HELMER",
+    "type": "책상",
+    "widthMm": 1000,
+    "depthMm": 600,
+    "heightMm": 734,
+    "group": "연동 예시",
+    "topMm": 34,
+    "legMm": 40,
+    "drawerWidthMm": 280,
+    "drawerDepthMm": 440,
+    "drawerHeightMm": 650,
+    "componentNote": "전체 높이 734 mm는 다리 700 + 상판 34로 계산한 참고값"
+  }
+]

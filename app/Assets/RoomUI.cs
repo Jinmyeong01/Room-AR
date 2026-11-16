@@ -70,7 +70,7 @@ public partial class RoomPrototype
                 error.style.display = DisplayStyle.Flex; return;
             }
             error.style.display = DisplayStyle.None;
-            change(e.newValue); dirty = true; Rebuild();
+            change(e.newValue); dirty = true; Rebuild(); body?.Q<RoomDiagram>()?.MarkDirtyRepaint();
             // Show the model's accepted value after its existing range clamp.
             RefreshAcceptedValue(f, label);
         });
@@ -147,8 +147,6 @@ public partial class RoomPrototype
     }
     void Home()
     {
-        Label(body, "나에게 맞는 공간을\n만들어 보세요.", "hero-title");
-        Text("방 치수부터 가구 배치까지, 한곳에서.");
         Label(body, "저장한 프로젝트", "section-title");
         int count = 0;
         foreach (var file in Directory.GetFiles(Application.persistentDataPath, "*.json")) {
@@ -156,14 +154,14 @@ public partial class RoomPrototype
                 var saved = JsonUtility.FromJson<RoomData>(File.ReadAllText(file));
                 if (saved == null || saved.schemaVersion != 1) continue;
                 var b = Action(body, "", () => { data = saved; dirty = false; selected = 0; Go(4); }, "project-row");
-                Label(b, saved.name, "row-title");
+                b.Add(new RoomDiagram(saved)); Label(b, saved.name, "row-title");
                 Label(b, $"{saved.w:0.##} × {saved.d:0.##} m  ·  가구 {saved.furniture.Count}개", "meta");
                 Label(b, $"저장본 v{saved.layoutRevision}  ·  이어서 편집", "meta");
                 count++;
             } catch { }
         }
         if (count == 0) {
-            var empty = Box(body, "empty");
+            var empty = Box(body, "empty"); empty.Add(new RoomDiagram(new RoomData()));
             Label(empty, "아직 저장한 공간이 없어요", "row-title");
             Label(empty, "첫 방을 만들거나 샘플로 시작해 보세요.", "meta");
         }
@@ -178,9 +176,9 @@ public partial class RoomPrototype
     }
     void RoomForm()
     {
-        Text("직접 측정한 치수로 방의 기본 형태를 만듭니다.");
+        body.Add(new RoomDiagram(data, false));
         Name("프로젝트명", data.name, v => data.name = v);
-        AddPreview(body, false);
+        
         Label(body, "방 크기", "section-title");
         Number("너비 (m)", data.w, v => data.w = Mathf.Clamp(v, .5f, 30));
         Number("깊이 (m)", data.d, v => data.d = Mathf.Clamp(v, .5f, 30));
@@ -191,15 +189,21 @@ public partial class RoomPrototype
     }
     void FurnitureTypes()
     {
-        Text("추가할 가구를 선택하세요. 추가 후 크기와 위치를 수정할 수 있습니다.");
+        Action(body, showCatalog ? "기본 가구로 전환" : "제품 목록에서 선택", () => { showCatalog = !showCatalog; Draw(); }, "nav");
+        if (showCatalog) {
+            CatalogUI();
+            Action(footer, "배치 편집으로", () => Go(4), "primary");
+            return;
+        }
+        Label(body, "기본 가구", "section-title"); Text("형상을 선택하고 내 가구의 치수를 입력하세요.");
         foreach (var type in new[] { "책상", "의자", "침대" }) {
             var t = type;
             var b = Action(body, "", () => {
                 data.furniture.Add(new FurnitureData { name = t, type = t, w = t == "의자" ? .5f : 1.2f, d = t == "침대" ? 2 : .6f, h = t == "침대" ? .4f : .8f });
                 selected = data.furniture.Count - 1; dirty = true; Go(4);
             }, "project-row");
-            Label(b, t + " 추가", "row-title");
-            Label(b, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : "기본 침대 형상", "meta");
+            b.AddToClassList("catalog-row"); b.Add(new RoomDiagram(t)); var details = Box(b, "catalog-details"); Label(details, t, "row-title");
+            Label(details, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : "기본 침대 형상", "meta");
         }
         Label(body, "기본 치수는 추정값입니다. 제품 정보나 실측값으로 확인해 주세요.", "note");
         Action(footer, "배치 편집으로", () => Go(4), "primary");
@@ -228,7 +232,7 @@ public partial class RoomPrototype
                 Number("너비 (m)", f.w, v => f.w = Mathf.Clamp(v, .1f, 10));
                 Number("깊이 (m)", f.d, v => f.d = Mathf.Clamp(v, .1f, 10));
                 Number("높이 (m)", f.h, v => f.h = Mathf.Clamp(v, .1f, 5));
-                Label(body, "부위 형상은 유형 기본값을 사용합니다.", "meta");
+                Label(body, string.IsNullOrEmpty(f.catalogId) ? "부위 형상은 유형 기본값을 사용합니다." : "제품 제원 기반 단순 형상 · 미확인 부위는 예시 비율", "meta");
             } else {
                 var destination = body;
                 body = Box(destination, "field-row");
@@ -241,11 +245,11 @@ public partial class RoomPrototype
             Label(body, "가상 제거는 이 배치에서만 숨깁니다. 언제든 복원할 수 있습니다.", "meta");
         }
         Action(body, "방 치수 수정", () => Go(2), "text-action");
-        Action(footer, "검토 · 저장", () => Go(5), "primary");
+        Action(body, "배치 검토", () => Go(5), "text-action"); footer.AddToClassList("footer-actions"); Action(footer, "기기에 저장", () => Save(), "secondary"); Action(footer, "AR로 확인", RequestAR, "primary");
     }
     void ReviewScreen()
     {
-        Text("입력한 치수를 기준으로 확인한 내용입니다.");
+        body.Add(new RoomDiagram(data));
         Label(body, data.name, "section-title");
         Label(body, $"{data.w:0.##} × {data.d:0.##} m  ·  가구 {data.furniture.Count}개", "meta");
         Label(body, "확인할 항목", "section-title");
@@ -302,7 +306,7 @@ public partial class RoomPrototype
     {
         ApplySafeArea();
         RefreshARUI();
-        if (status != null) status.text = screen == 1 ? "ROOM / AR" : data.name + "  ·  " + (dirty ? "미저장 변경" : "저장본 v" + data.layoutRevision);
+        if (status != null) status.text = screen == 1 ? "프로젝트 보관함" : data.name + "  ·  " + (dirty ? "미저장 변경" : "저장본 v" + data.layoutRevision);
         if (message != lastMessage) { lastMessage = message; noticeUntil = Time.unscaledTime + 6; }
         if (notice != null) {
             notice.text = message;
@@ -315,3 +319,5 @@ public partial class RoomPrototype
         if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
     }
 }
+
+

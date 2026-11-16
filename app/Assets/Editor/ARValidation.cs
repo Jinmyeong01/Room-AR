@@ -45,10 +45,11 @@ public static class ARValidation
             var rotated = new GameObject("Rotated Furniture");
             rotated.transform.SetParent(obj.transform, false);
             rotated.transform.rotation = Quaternion.Euler(0, 73, 0);
-            typeof(RoomPrototype).GetMethod("Cube", flags).Invoke(app, new object[] { rotated.transform, Vector3.zero, new Vector3(2, .1f, 1), Color.white });
+            typeof(RoomPrototype).GetMethod("Cube", flags).Invoke(app, new object[] { rotated.transform, Vector3.zero, new Vector3(2, .1f, 1), Color.white, false });
             Check(Quaternion.Angle(rotated.transform.GetChild(0).rotation, rotated.transform.rotation) < .001f, "Furniture parts inherit room and furniture rotation");
         } finally { UnityEngine.Object.DestroyImmediate(obj); }
         Directory.CreateDirectory("UIReview");
         File.WriteAllText("UIReview/ar-validation.txt", "PASS: explicit XR startup; optional ARCore; camera renderer features; valid/invalid alignment geometry; untracked edit/confirmation guard; furniture part rotation.\nPhysical camera, plane tracking, anchor stability and pause/resume must be tested on a supported Android device.");
     }
 }
+

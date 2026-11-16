@@ -35,7 +35,7 @@ public partial class RoomPrototype
         status = Label(page, data.name + " · 저장본 v" + data.layoutRevision, "status ar-surface");
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
         if (ARLive) {
-            arViewport = Box(page, "ar-viewport");
+            header.AddToClassList("live-header"); status.style.display = DisplayStyle.None; arViewport = Box(page, "ar-viewport");
             var target = Label(arViewport, "+", "ar-target");
             target.pickingMode = PickingMode.Ignore;
             arReadout = Label(arViewport, "바닥 인식 중", "ar-readout");
@@ -46,7 +46,7 @@ public partial class RoomPrototype
         body = panel.contentContainer; body.AddToClassList("content");
         footer = Box(page, "footer"); arMain = null; arEditControls = null;
         if (!ARLive) {
-            Label(body, "실제 방에서\n배치 확인하기", "hero-title");
+            body.Add(new RoomDiagram(data)); Label(body, "내 방에서 배치 확인", "hero-title");
             Text(ar.Status);
             Label(body, dirty ? "변경 사항을 저장한 뒤 카메라 권한을 요청합니다. 취소하려면 3D로 돌아가세요." : "저장한 배치안을 사용합니다. 카메라는 AR 시작을 누른 후에만 켜집니다.", "note");
             Label(body, "바닥이 잘 보이는 밝은 공간에서 시작하세요. 카메라 영상을 서버에 업로드하지 않습니다.", "meta");
@@ -58,9 +58,7 @@ public partial class RoomPrototype
             }, "primary");
             arMain.SetEnabled(!ar.Busy);
         } else if (screen == 6) {
-            Label(body, "바닥과 벽을 천천히 비춰 주세요", "section-title");
-            Text(ar.Status);
-            Label(body, "보이는 평면만 인식합니다. 방 전체 실측이 완료된 것은 아닙니다.", "meta");
+            Label(body, "바닥을 천천히 비춰 주세요", "scan-instruction"); if (!ar.Tracking) Text(ar.Status);
             arMain = Action(footer, "기준점 맞추기", () => { if (ar.Tracking && ar.FloorCount > 0) { ar.ResetAlignment(); Go(7); } }, "primary");
         } else if (screen == 7) {
             Label(body, ar.Aligned ? "방 외곽을 확인하세요" : ar.HasCorner ? "2. 깊이 방향 벽 지정" : "1. 기준 모서리 지정", "section-title");
@@ -122,3 +120,4 @@ public partial class RoomPrototype
         if (screenCamera != null) screenCamera.enabled = !ARLive;
     }
 }
+
