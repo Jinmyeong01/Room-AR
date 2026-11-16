@@ -200,18 +200,18 @@ public partial class RoomPrototype
         foreach (var item in catalog) {
             var selectedItem = item;
             var button = Action(body, "", () => AddCatalogFurniture(selectedItem), "project-row");
-            Label(button, "IKEA " + item.name + " 추가", "row-title");
+            Label(button, CatalogProvider(item) + " · " + item.name + " 추가", "row-title");
             Label(button, CatalogSummary(item), "meta");
         }
         Label(body, "기본 가구 유형", "section-title");
-        foreach (var type in new[] { "책상", "의자", "침대" }) {
+        foreach (var type in new[] { "책상", "의자", "침대", "옷장" }) {
             var t = type;
             var button = Action(body, "", () => {
-                data.furniture.Add(new FurnitureData { name = t, type = t, w = t == "의자" ? .5f : 1.2f, d = t == "침대" ? 2 : .6f, h = t == "침대" ? .4f : .8f });
+                data.furniture.Add(new FurnitureData { name = t, type = t, w = t == "의자" ? .5f : t == "옷장" ? 1f : 1.2f, d = t == "침대" ? 2 : .6f, h = t == "침대" ? .4f : t == "옷장" ? 1.8f : .8f });
                 selected = data.furniture.Count - 1; dirty = true; Go(4);
             }, "project-row");
             Label(button, t + " 추가", "row-title");
-            Label(button, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : "기본 침대 형상", "meta");
+            Label(button, t == "책상" ? "상판과 다리로 구성" : t == "의자" ? "좌판, 등받이와 다리로 구성" : t == "침대" ? "기본 침대 형상" : "기본 옷장 외곽 형상", "meta");
         }
         Label(body, "기본 치수는 추정값입니다. 제품 정보나 실측값으로 확인해 주세요.", "note");
         Action(footer, "배치 편집으로", () => Go(4), "primary");

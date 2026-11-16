@@ -1,32 +1,33 @@
 # Unity 가구 카탈로그 프로토타입
 
-## 데이터 범위
+## 데이터 원본
 
-Unity는 `app/Assets/Resources/furniture_database.json`을 독립적인 프로토타입용 스냅샷으로 읽는다. 이 파일은 MILLBERGET 의자와 LINNMON/ADILS + HELMER 조합의 공개 제원·부품 정보를 기록한 기존 규격이다.
+카탈로그의 단일 원본은 저장소 루트의 `data/furniture_database.json`이다. 이 파일은 다중 시점 3D 복원 파이프라인과 Unity가 함께 사용하는 **v2.0 계약**이며, Unity용 별도 JSON을 사람이 수동으로 관리하지 않는다.
 
-main의 `data/furniture_database.json`은 다중 시점 복원 파이프라인용 **v2.0 계약**이며 이번 변경으로 교체하지 않는다. Resources 스냅샷은 v2 입력 파일의 사본이 아니며, 현재 로더는 v2 규격을 지원하지 않는다. v2 파일을 Resources에 그대로 복사하면 제품별 `static_dimensions` 구조가 없어 정상 표시할 수 없다. 향후 별도 변환/로더 연동이 필요하다.
+Unity Editor가 열리거나 플레이어 빌드가 시작되면 `FurnitureCatalogSync`가 v2 원본을 `Assets/Resources/furniture_database.json`으로 복사한다. Resources의 파일은 실행용 생성물이며 Git에서 추적하지 않는다. 수동 동기화가 필요하면 Unity 메뉴의 **Room AR > Sync Furniture Catalog**를 실행한다.
 
 ## 연결된 기능
 
-- Resources JSON → 제품 목록과 치수 설명 → 제품 선택 → 배치 데이터
-- 원본 길이 mm → Unity 배치 단위 m 변환
-- 제품 ID를 `catalogId`로 보존
-- 책상 상판·원기둥 다리 4개·서랍유닛의 단순 형상 생성
-- 의자의 빈 drawer_unit 객체에 서랍 포함 문구가 붙지 않도록 양수 폭·높이 검사
-- 배치 편집 미리보기를 입력 항목 아래 스크롤 영역에 배치
+- v2 `input.exterior_dimensions_mm`의 폭·깊이·높이를 Unity m 단위로 변환
+- 제품 ID를 배치 데이터의 `catalogId`로 보존
+- `source.provider`를 제품 목록에 표시해 IKEA 이외 판매처도 지원
+- chair, desk, bed, wardrobe 유형을 Unity 기본 형상에 매핑
+- 기존 레거시 구조가 남아 있을 경우 `static_dimensions`를 임시 호환 입력으로 처리
+- 배치 편집 미리보기를 입력 항목 아래 스크롤 영역에 표시
 
-책상 높이 734mm는 다리 700mm와 상판 34mm를 합한 **미검증 계산 참고값**이다. 공식 조합 높이는 JSON에 null로 보존하고 목록에서 계산 높이를 ‘약’으로 표시한다. 의자의 세부 형상은 아직 기본 비율을 사용한다.
+현재 기본 형상은 실제 복원 메시가 준비되기 전 전체 치수와 배치 흐름을 확인하기 위한 임시 표시다. 옷장과 침대는 우선 외곽 직육면체로 표시하고, 의자와 책상은 유형 기본 비율을 사용한다.
 
-## 확인 상태
+## 확인이 필요한 항목
 
-사용자 제공 Unity Play 화면에서 실행, 제품 2종의 목록·치수 표시, 배치 편집 화면의 의자 형상 표시를 확인했다. 다음 항목은 별도 확인이 필요하다.
+- Unity 6000.3.19f1에서 스크립트 컴파일 및 카탈로그 자동 동기화
+- v2의 네 개발 제품이 목록에 표시되고 mm → m 변환이 맞는지 확인
+- 저장 후 다시 열었을 때 `catalogId`와 전체 치수가 유지되는지 확인
+- Type B 제품을 추가했을 때 판매처명이 IKEA로 고정되지 않는지 확인
+- `reconstruction.artifacts.visual_mesh`가 준비되었을 때 기본 형상 대신 시각 메시를 불러오는 로더 연결
+- `reconstruction.artifacts.collision_model`이 준비되었을 때 단순 외곽 충돌 대신 복원 충돌 모델을 사용하는 물리 연결
 
-- 책상 선택 후 실제 형상과 크기, 상판·다리 4개·서랍유닛
-- 저장 후 다시 열었을 때 catalogId·크기·부품 치수 유지
-- 서랍 포함 표시 조건 수정 후 화면 확인
-
-제품 이미지 표시는 미연동이며 동적 여유 공간과 부품별 충돌 검사는 미구현이다. 이 기본 형상은 v2 복원 파이프라인의 visual_mesh/occupancy/collision_model 완료 산출물이 아니다.
+제품 이미지, 동적 여유 공간, 문·서랍 가동 범위와 부품별 충돌은 아직 연결하지 않았다. 현재 기본 형상은 v2 복원 파이프라인의 `visual_mesh`, `occupancy`, `collision_model` 완료 산출물이 아니다.
 
 ## 데이터 수정 시
 
-원본 연구 자료의 미확인 값·출처·계산 근거를 보존한다. Resources 스냅샷의 변경은 수동이며 v2 원본과 자동 동기화되지 않는다. `data/furniture_database.json`을 이 레거시 구조로 덮어쓰지 않는다.
+제품과 전체 치수, 이미지 시점, 복원 결과 경로는 `data/furniture_database.json`에서만 수정한다. `Assets/Resources/furniture_database.json`은 생성물이므로 직접 편집하지 않는다. 평가용 정답 치수는 추론 입력과 분리해 관리한다.
