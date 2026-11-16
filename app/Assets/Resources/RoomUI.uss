@@ -85,3 +85,29 @@ Label { white-space: normal; flex-shrink: 0; }
 .footer-actions { flex-direction: row; }
 .footer-actions > .action { flex-grow: 1; flex-basis: 0; }
 .footer-actions > .secondary { margin-right: 8px; }
+
+/* Spatial workspace — neutral white surfaces and a single evergreen action. */
+.app { --paper: #fcfcfa; --ink: #152c25; --surface: #edf2ee; --line: #d4ded8; --muted: #53645c; }
+.primary, .selected { background-color: #155943; border-color: #155943; color: white; }
+.primary { border-radius: 26px; }
+.secondary { border-radius: 26px; }
+.header { padding-top: 8px; }
+.title { font-size: 24px; }
+.hero-title { font-size: 25px; }
+.room-diagram { height: 154px; align-self: stretch; background-color: #e8eee9; border-radius: 12px; margin-bottom: 14px; flex-shrink: 0; overflow: hidden; }
+.project-row { padding-top: 10px; padding-bottom: 12px; }
+.project-row .room-diagram { height: 142px; }
+.item-diagram { width: 90px; height: 86px; flex-shrink: 0; background-color: #f0eee8; border-radius: 8px; margin-right: 16px; }
+.catalog-row { flex-direction: row; align-items: center; }
+.catalog-details { flex-grow: 1; flex-basis: 0; }
+.note { border-left-color: #60917b; }
+.live-header { align-self: flex-start; margin-left: 12px; padding: 2px 12px; border-radius: 24px; background-color: rgba(16,34,27,.83); }
+.live-header .title, .live-header .nav { color: white; font-size: 15px; }
+.ar-mode .footer { background-color: transparent; border-top-width: 0; }
+.ar-mode .ar-controls { background-color: rgba(19,37,30,.92); margin: 0 12px; border-radius: 14px; min-height: 0; max-height: 200px; flex-shrink: 1; }
+.ar-controls .content { padding: 10px 14px; }
+.ar-controls Label, .ar-controls .text-action { color: white; }
+.ar-controls .input .unity-text-element, .ar-controls .chip Label { color: #152c25; }
+.scan-instruction { font-size: 15px; }
+.ar-target { border-width: 2px; border-color: white; background-color: rgba(20,30,24,.24); font-size: 23px; }
+.ar-readout { align-self: flex-start; right: auto; border-radius: 12px; }
