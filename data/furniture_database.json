@@ -1,0 +1,216 @@
+{
+  "$schema": "../shared/furniture-database.schema.json",
+  "schema_version": "2.0",
+  "project_name": "Room-AR",
+  "data_part_owner": "김승민",
+  "unit": "mm",
+  "pipeline_contract": {
+    "input_source": "public_product_page_images_and_dimensions",
+    "official_3d_assets_allowed": false,
+    "minimum_valid_views": 3,
+    "recommended_valid_view_range": [
+      4,
+      8
+    ],
+    "preserve_internal_voids": true,
+    "geometry_outputs": [
+      "visual_mesh",
+      "occupancy",
+      "collision_model"
+    ]
+  },
+  "furniture_database": [
+    {
+      "id": "CHAIR-001",
+      "category": "chair",
+      "name": "SANDSBERG chair, black",
+      "source": {
+        "provider": "IKEA Korea",
+        "product_url": "https://www.ikea.com/kr/ko/p/sandsberg-chair-black-80605430/",
+        "article_number": "806.054.30",
+        "collected_at_utc": null
+      },
+      "input": {
+        "exterior_dimensions_mm": {
+          "width": 390,
+          "depth": 470,
+          "height": 770
+        },
+        "views": {
+          "status": "pending",
+          "items": []
+        }
+      },
+      "reconstruction": {
+        "status": "pending",
+        "run_id": null,
+        "whole_object_detector": "GroundingDINO-T Swin-T OGC",
+        "segmenter": "SAM ViT-B",
+        "optional_assistant_model": "VLPart R50 PACO",
+        "official_3d_asset_used": false,
+        "preserve_internal_voids": true,
+        "scale_source": "input.exterior_dimensions_mm",
+        "artifacts": {
+          "visual_mesh": null,
+          "occupancy": null,
+          "collision_model": null
+        }
+      },
+      "collision": {
+        "status": "pending",
+        "physical_geometry_source": "reconstruction.artifacts.collision_model",
+        "representation_candidates": [
+          "sparse_voxel",
+          "sdf",
+          "simplified_mesh"
+        ],
+        "aabb_role": "comparison_baseline_only",
+        "motion_zones": []
+      }
+    },
+    {
+      "id": "DESK-001",
+      "category": "desk",
+      "name": "LINNMON/ADILS table, white",
+      "source": {
+        "provider": "IKEA Korea",
+        "product_url": "https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/",
+        "article_number": "092.464.08",
+        "collected_at_utc": null
+      },
+      "input": {
+        "exterior_dimensions_mm": {
+          "width": 1000,
+          "depth": 600,
+          "height": 740
+        },
+        "views": {
+          "status": "pending",
+          "items": []
+        }
+      },
+      "reconstruction": {
+        "status": "pending",
+        "run_id": null,
+        "whole_object_detector": "GroundingDINO-T Swin-T OGC",
+        "segmenter": "SAM ViT-B",
+        "optional_assistant_model": "VLPart R50 PACO",
+        "official_3d_asset_used": false,
+        "preserve_internal_voids": true,
+        "scale_source": "input.exterior_dimensions_mm",
+        "artifacts": {
+          "visual_mesh": null,
+          "occupancy": null,
+          "collision_model": null
+        }
+      },
+      "collision": {
+        "status": "pending",
+        "physical_geometry_source": "reconstruction.artifacts.collision_model",
+        "representation_candidates": [
+          "sparse_voxel",
+          "sdf",
+          "simplified_mesh"
+        ],
+        "aabb_role": "comparison_baseline_only",
+        "motion_zones": []
+      }
+    },
+    {
+      "id": "BED-001",
+      "category": "bed",
+      "name": "VEVELSTAD bed frame, white",
+      "source": {
+        "provider": "IKEA Korea",
+        "product_url": "https://www.ikea.com/kr/ko/p/vevelstad-bed-frame-white-80518273/",
+        "article_number": "805.182.73",
+        "collected_at_utc": null
+      },
+      "input": {
+        "exterior_dimensions_mm": {
+          "width": 1260,
+          "depth": 2070,
+          "height": 270
+        },
+        "views": {
+          "status": "pending",
+          "items": []
+        }
+      },
+      "reconstruction": {
+        "status": "pending",
+        "run_id": null,
+        "whole_object_detector": "GroundingDINO-T Swin-T OGC",
+        "segmenter": "SAM ViT-B",
+        "optional_assistant_model": null,
+        "official_3d_asset_used": false,
+        "preserve_internal_voids": true,
+        "scale_source": "input.exterior_dimensions_mm",
+        "artifacts": {
+          "visual_mesh": null,
+          "occupancy": null,
+          "collision_model": null
+        }
+      },
+      "collision": {
+        "status": "pending",
+        "physical_geometry_source": "reconstruction.artifacts.collision_model",
+        "representation_candidates": [
+          "sparse_voxel",
+          "sdf",
+          "simplified_mesh"
+        ],
+        "aabb_role": "comparison_baseline_only",
+        "motion_zones": []
+      }
+    },
+    {
+      "id": "WARDROBE-001",
+      "category": "wardrobe",
+      "name": "KLEPPSTAD wardrobe with 3 doors, white",
+      "source": {
+        "provider": "IKEA Korea",
+        "product_url": "https://www.ikea.com/kr/ko/p/kleppstad-wardrobe-with-3-doors-white-80441759/",
+        "article_number": "804.417.59",
+        "collected_at_utc": null
+      },
+      "input": {
+        "exterior_dimensions_mm": {
+          "width": 1170,
+          "depth": 550,
+          "height": 1760
+        },
+        "views": {
+          "status": "pending",
+          "items": []
+        }
+      },
+      "reconstruction": {
+        "status": "pending",
+        "run_id": null,
+        "whole_object_detector": "GroundingDINO-T Swin-T OGC",
+        "segmenter": "SAM ViT-B",
+        "optional_assistant_model": null,
+        "official_3d_asset_used": false,
+        "preserve_internal_voids": true,
+        "scale_source": "input.exterior_dimensions_mm",
+        "artifacts": {
+          "visual_mesh": null,
+          "occupancy": null,
+          "collision_model": null
+        }
+      },
+      "collision": {
+        "status": "pending",
+        "physical_geometry_source": "reconstruction.artifacts.collision_model",
+        "representation_candidates": [
+          "sparse_voxel",
+          "sdf",
+          "simplified_mesh"
+        ],
+        "aabb_role": "comparison_baseline_only",
+        "motion_zones": []
+      }
+    }
+  ]
+}
