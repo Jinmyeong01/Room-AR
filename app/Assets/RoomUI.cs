@@ -39,6 +39,7 @@ public partial class RoomPrototype
         root = doc.rootVisualElement;
         root.AddToClassList("app");
         root.style.unityFontDefinition = FontDefinition.FromFont(Resources.Load<Font>("Korean"));
+        InitializeBackNavigation();
         message = "";
         root.RegisterCallback<GeometryChangedEvent>(_ => ApplySafeArea());
         Draw();
@@ -101,12 +102,14 @@ public partial class RoomPrototype
         }).ExecuteLater(250));
     }
     void Go(int n) {
+        CloseLeaveDialog();
+        RememberScreen(n);
         if (n < 6 || n > 8) { ar?.End(); if (screenCamera != null) screenCamera.enabled = true; }
         screen = n; message = ""; Draw();
     }
     void Projects()
     {
-        if (dirty) { Go(5); message = "변경 사항을 저장하거나 배치 편집을 계속하세요."; }
+        if (dirty) ConfirmLeaveProject();
         else Go(1);
     }
     void Draw()
@@ -304,6 +307,7 @@ public partial class RoomPrototype
     }
     void Update()
     {
+        PollBackNavigation();
         ApplySafeArea();
         RefreshARUI();
         if (status != null) status.text = screen == 1 ? "프로젝트 보관함" : data.name + "  ·  " + (dirty ? "미저장 변경" : "저장본 v" + data.layoutRevision);
@@ -316,8 +320,11 @@ public partial class RoomPrototype
     }
     void OnDestroy()
     {
+        backAction?.Dispose();
         if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
     }
 }
+
+
 
 

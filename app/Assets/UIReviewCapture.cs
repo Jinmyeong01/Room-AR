@@ -81,6 +81,39 @@ public class UIReviewCapture : MonoBehaviour
         Require(!ar.Live && !ar.Busy && data.arRevision == arRevision, "Unsupported desktop AR preserves data and never claims confirmation");
         yield return Shot("06-ar-unsupported");
         Call("Go", 1); yield return Shot("01-projects-saved");
+        // Exercise Android's Escape-equivalent through the actual Input System binding.
+        Set("dirty", false); Call("Go", 1); Call("Go", 2);
+        var keyboard = UnityEngine.InputSystem.Keyboard.current;
+        bool addedKeyboard = keyboard == null;
+        if (addedKeyboard) keyboard = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,
+            new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.Escape));
+        yield return null; yield return null;
+        Require((int)Get("screen") == 1, "Escape input reaches previous screen");
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,
+            new UnityEngine.InputSystem.LowLevel.KeyboardState());
+        yield return null;
+        if (addedKeyboard) UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
+        Call("Go", 2); Call("Go", 3); Call("Go", 4); Call("Go", 3); Call("HandleBack");
+        Require((int)Get("screen") == 2, "Existing screen history avoids navigation cycles");
+        Call("Go", 4); Call("Go", 3); Call("HandleBack");
+        Require((int)Get("screen") == 4, "Add furniture returns to editor");
+        Call("Go", 1); Call("Go", 4); Set("dirty", true);
+        string unsaved = JsonUtility.ToJson(data);
+        Call("HandleBack");
+        Require(Get("leaveDialog") != null && (int)Get("screen") == 4, "Unsaved back asks before leaving");
+        yield return Shot("07-back-save-dialog");
+        Call("HandleBack");
+        Require(Get("leaveDialog") == null && JsonUtility.ToJson(data) == unsaved && (bool)Get("dirty"),
+            "Back dismisses dialog without losing edits");
+        Set("dirty", false); Call("Go", 6); Call("Go", 7); Call("HandleBack");
+        Require((int)Get("screen") == 6 && !ar.Live, "Back to AR preparation releases camera session");
+        Call("HandleBack");
+        Require((int)Get("screen") == 4, "AR preparation returns to editor");
+        Call("Go", 6); Call("Go", 7); Call("Go", 8); Call("Go", 9); Call("HandleBack");
+        Require((int)Get("screen") == 4, "AR completion skips ended session");
+        File.WriteAllText(Path.Combine(output, "navigation-validation.txt"),
+            "PASS: Escape Input System binding; screen history; editor return; unsaved prompt; cancel preserves data; AR back and completed session history. Android hardware/gesture and native keyboard need device verification.");
         File.WriteAllText(Path.Combine(output, "validation.txt"), "PASS: UI numeric callbacks; 2D/3D data invariance; save/reload full JSON; dirty/clean revision behavior.\nScreenshots are Windows player at portrait aspect, not Android device captures.");
         foreach (var suffix in new[] { "", ".bak", ".tmp" }) if (File.Exists(file + suffix)) File.Delete(file + suffix);
         Application.Quit(0);
