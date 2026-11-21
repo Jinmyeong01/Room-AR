@@ -9,13 +9,14 @@ public static class CatalogValidation
     static void Verify()
     {
         var items = JsonUtility.FromJson<CatalogList>(Resources.Load<TextAsset>("FurnitureCatalog").text).products;
-        if (items.Length != 14 || items.Select(p => p.id).Distinct().Count() != 14 ||
+        if (items.Length != 24 || items.Select(p => p.id).Distinct().Count() != 24 ||
+            items.Count(p => p.HasVisualMesh) != 14 ||
             items.Count(p => p.group == "Type A") != 4 || items.Count(p => p.group == "Type B") != 4)
             throw new Exception("Unexpected catalog IDs or dataset split");
         foreach (var item in items) {
             var stored = JsonUtility.FromJson<FurnitureData>(JsonUtility.ToJson(item.Place()));
             if (stored.catalogId != item.id || Mathf.Abs(1000 * stored.w - item.widthMm) > .01f ||
-                Mathf.Abs(1000 * stored.d - item.depthMm) > .01f || Mathf.Abs(1000 * stored.h - item.heightMm) > .01f ||
+                Mathf.Abs(1000 * stored.d - item.depthMm) > .01f || Mathf.Abs(1000 * stored.h - item.PlacementHeightMm) > .01f ||
                 !FurniturePart.Shape(stored).Any())
                 throw new Exception("Invalid placement or persistence: " + item.id);
         }
@@ -25,5 +26,6 @@ public static class CatalogValidation
             !FurniturePart.Shape(new FurnitureData()).Any())
             throw new Exception("Frame dimensions, wardrobe width or legacy furniture failed");
         Debug.Log("CATALOG PASS: IDs, dataset split, dimensions, save roundtrip and shared geometry.");
+        VisualMeshValidation.Run();
     }
 }

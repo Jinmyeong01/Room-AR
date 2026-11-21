@@ -1,0 +1,147 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+public partial class RoomPrototype
+{
+    [Serializable] class PlanRuntimeConfig { public string python, modelDir; }
+    bool planAnalyzing, planCancel, lowPlanWalls;
+    string planAnalysisState = "";
+    System.Diagnostics.Process planProcess;
+    AnalyzedFloorplan renderedPlan;
+    Mesh wallPlanMesh;
+    readonly List<Mesh> roomPlanMeshes = new();
+    Texture2D analyzedPlanTexture;
+    string loadedAnalysisPreview;
+    bool HasAnalyzedPlan => data.roomInput == "plan" && data.floorplan != null && data.floorplan.schema == "room-ar-floorplan/1";
+    float PlanScale => HasAnalyzedPlan ? data.w / data.floorplan.width : 1;
+
+    static string PlanImageHash(string encoded) {
+        using var hash=SHA256.Create();
+        return BitConverter.ToString(hash.ComputeHash(Convert.FromBase64String(encoded))).Replace("-", "").ToLowerInvariant();
+    }
+    void StartPlanAnalysis() { if (!planAnalyzing && HasPlanImage) StartCoroutine(AnalyzePlanRoutine()); }
+    void CancelPlanAnalysis() {
+        planCancel=true;
+        try { if(planProcess!=null && !planProcess.HasExited)planProcess.Kill(); } catch { }
+    }
+    IEnumerator AnalyzePlanRoutine()
+    {
+#if UNITY_EDITOR
+        string job=null, imageHash=null, projectId=data.projectId;
+        System.Threading.Tasks.Task<string> stdout=null, stderr=null;
+        Exception setupError=null;
+        try {
+            var configPath=Path.GetFullPath(Path.Combine(Application.dataPath,"../UserSettings/floorplan-ai.json"));
+            if(!File.Exists(configPath)) throw new IOException("이 컴퓨터의 도면 분석 환경 설정이 없습니다. Tools/floorplan-ai의 설치 안내를 확인해 주세요.");
+            var config=JsonUtility.FromJson<PlanRuntimeConfig>(File.ReadAllText(configPath));
+            if(config==null || !File.Exists(config.python) || !Directory.Exists(config.modelDir))throw new IOException("도면 분석 Python 또는 모델 폴더를 찾을 수 없습니다.");
+            imageHash=PlanImageHash(data.planImageBase64);
+            job=Path.Combine(Application.temporaryCachePath,"floorplan-ai",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(job);
+            var input=Path.Combine(job,"input.image");File.WriteAllBytes(input,Convert.FromBase64String(data.planImageBase64));
+            var script=Path.GetFullPath(Path.Combine(Application.dataPath,"../Tools/floorplan-ai/analyze.py"));
+            var start=new System.Diagnostics.ProcessStartInfo(config.python) { UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
+            string Quote(string value)=>"\""+value.Replace("\\","\\\\").Replace("\"","\\\"")+"\"";
+            start.Arguments=Quote(script)+" --image "+Quote(input)+" --model-dir "+Quote(config.modelDir)+" --output "+Quote(Path.Combine(job,"result.json"));
+            start.EnvironmentVariables["PYTHONNOUSERSITE"]="1";
+            planProcess=System.Diagnostics.Process.Start(start);
+            stdout=planProcess.StandardOutput.ReadToEndAsync();stderr=planProcess.StandardError.ReadToEndAsync();
+        } catch(Exception e) { setupError=e; }
+        if(setupError!=null) { planProcess?.Dispose();planProcess=null;message="도면 분석을 시작하지 못했습니다: "+setupError.Message;Draw();yield break; }
+        planAnalyzing=true;planCancel=false;planAnalysisState="도면에서 벽과 실내 공간을 분석하고 있습니다…";Draw();
+        float began=Time.realtimeSinceStartup;
+        while(!planProcess.HasExited) {
+            if(planCancel || Time.realtimeSinceStartup-began>180) { CancelPlanAnalysis();break; }
+            yield return null;
+        }
+        if(!planProcess.HasExited) { // Killing the child is asynchronous on some platforms.
+            while(!planProcess.HasExited)yield return null;
+        }
+        while(!stdout.IsCompleted || !stderr.IsCompleted)yield return null;
+        bool success=false;
+        try {
+            if(planCancel)throw new IOException("분석을 취소했습니다. 기존 도면과 배치는 유지됩니다.");
+            if(planProcess.ExitCode!=0)throw new IOException(stderr.Result.Trim().Length>0?stderr.Result.Trim():"AI 분석이 완료되지 않았습니다.");
+            if(data.projectId!=projectId || !HasPlanImage || PlanImageHash(data.planImageBase64)!=imageHash)
+                throw new IOException("입력 도면이 변경되어 이전 분석 결과를 적용하지 않았습니다.");
+            var result=JsonUtility.FromJson<AnalyzedFloorplan>(File.ReadAllText(Path.Combine(job,"result.json")));
+            FloorplanGeometry.Validate(result);
+            if(result.imageSha256!=imageHash)throw new IOException("분석 결과와 입력 도면이 일치하지 않습니다.");
+            result.previewBase64=Convert.ToBase64String(File.ReadAllBytes(Path.Combine(job,"result.overlay.png")));
+            ReleaseAnalyzedPlanAssets();data.floorplan=result;data.selectedPlanRoom=result.rooms[0].id;
+            data.planScaleConfirmed=false;if(data.roomInput=="plan")data.d=data.w*result.depth/result.width;dirty=true;success=true;
+            planAnalysisState=$"벽과 실내 영역 {result.rooms.Length}개를 만들었습니다. 실제 크기를 확인해 주세요.";
+        } catch(Exception e) { planAnalysisState=e.Message.Length>500?e.Message.Substring(0,500):e.Message; }
+        finally { planProcess.Dispose();planProcess=null;planAnalyzing=false; }
+        if(screen==11){Draw();message=planAnalysisState;}else message=success?"도면 분석이 완료되었습니다. 도면 입력 화면에서 확인해 주세요.":planAnalysisState;
+#else
+        message="현재 도면 AI 분석은 Unity Editor에 연결되어 있습니다. 기기 앱의 분석 서버 연결은 아직 준비 중입니다.";
+        yield break;
+#endif
+    }
+
+    void AddAnalysisPreview(VisualElement parent)
+    {
+        if(!HasAnalyzedPlan || string.IsNullOrEmpty(data.floorplan.previewBase64))return;
+        try {
+            if(analyzedPlanTexture==null || loadedAnalysisPreview!=data.floorplan.previewBase64) {
+                if(analyzedPlanTexture!=null)Destroy(analyzedPlanTexture);
+                analyzedPlanTexture=new Texture2D(2,2);
+                if(!analyzedPlanTexture.LoadImage(Convert.FromBase64String(data.floorplan.previewBase64)))return;
+                loadedAnalysisPreview=data.floorplan.previewBase64;
+            }
+            var picture=new Image {image=analyzedPlanTexture,scaleMode=ScaleMode.ScaleToFit,name="floorplan-analysis-preview"};picture.AddToClassList("floorplan-image");parent.Add(picture);
+        } catch { Label(parent,"분석 미리보기를 읽지 못했습니다.","note"); }
+    }
+
+    void BuildAnalyzedPlan()
+    {
+        if(!HasAnalyzedPlan)return;
+        var p=data.floorplan;
+        if(renderedPlan!=p) {
+            ReleaseAnalyzedPlanMeshes();FloorplanGeometry.Validate(p);
+            wallPlanMesh=FloorplanGeometry.Build(p.wall,p.width,p.depth);
+            foreach(var room in p.rooms)roomPlanMeshes.Add(FloorplanGeometry.Build(room.rectangles,p.width,p.depth));
+            renderedPlan=p;
+        }
+        var rootPlan=new GameObject("AI floorplan");rootPlan.transform.SetParent(world,false);
+        void Attach(string name,Mesh mesh,float bottom,float height,Color color) {
+            var g=new GameObject(name);g.transform.SetParent(rootPlan.transform,false);g.transform.localPosition=new Vector3(0,bottom,0);
+            g.transform.localScale=new Vector3(PlanScale,height,PlanScale);g.AddComponent<MeshFilter>().sharedMesh=mesh;
+            FurnitureVisualMeshes.ApplyMaterial(g.AddComponent<MeshRenderer>(),furnitureMaterial,color);
+        }
+        Attach("AI walls",wallPlanMesh,0,lowPlanWalls?.25f:data.h,new Color(.77f,.79f,.77f));
+        for(int i=0;i<p.rooms.Length;i++) {
+            var r=p.rooms[i];var color=r.id==data.selectedPlanRoom?new Color(.72f,.83f,.76f):Color.Lerp(new Color(.82f,.79f,.70f),new Color(.73f,.80f,.83f),(i%4)/3f);
+            Attach("AI room "+r.id,roomPlanMeshes[i],-.04f,.04f,color);
+        }
+    }
+    void PlanPlacementTools()
+    {
+        Label(body,$"도면 AI · 실내 영역 {data.floorplan.rooms.Length}개 · "+(data.planScaleConfirmed?"입력 길이로 축척 적용":"실제 길이 확인 필요"),"meta");
+        Action(body,lowPlanWalls?"벽 전체 높이 보기":"벽 낮게 보기",()=>{lowPlanWalls=!lowPlanWalls;Draw();},"text-action");
+        Label(body,"가구를 추가할 공간", "field-label");
+        var choices=new ScrollView(ScrollViewMode.Horizontal);choices.AddToClassList("furniture-strip");body.Add(choices);
+        foreach(var room in data.floorplan.rooms) {
+            var r=room; Action(choices,(r.id==data.selectedPlanRoom?"✓ ":"")+r.label+" "+r.id.Substring(5),()=>{data.selectedPlanRoom=r.id;dirty=true;Draw();},"nav");
+        }
+    }
+    void PlaceInPlanRoom(FurnitureData f)
+    {
+        if(!HasAnalyzedPlan)return;
+        var region=Array.Find(data.floorplan.rooms,r=>r.id==data.selectedPlanRoom)??data.floorplan.rooms[0];
+        f.x=region.anchorX*PlanScale;f.z=region.anchorZ*PlanScale;
+    }
+    void ReleaseAnalyzedPlanMeshes() {
+        if(wallPlanMesh!=null)Destroy(wallPlanMesh);wallPlanMesh=null;
+        foreach(var mesh in roomPlanMeshes)if(mesh!=null)Destroy(mesh);
+        roomPlanMeshes.Clear();renderedPlan=null;
+    }
+    void ReleaseAnalyzedPlanAssets() {
+        ReleaseAnalyzedPlanMeshes();if(analyzedPlanTexture!=null)Destroy(analyzedPlanTexture);analyzedPlanTexture=null;loadedAnalysisPreview=null;
+    }
+}
