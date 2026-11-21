@@ -20,7 +20,7 @@ public partial class RoomPrototype
     void ARChanged()
     {
         if (screen < 6 || screen > 8) return;
-        if (screen == 8 && !ARCanEdit) screen = 7;
+        if (screen == 8 && !ARCanEdit) { ReturnToARAlignment(); return; }
         Draw();
     }
     void ARScreen()
@@ -30,7 +30,7 @@ public partial class RoomPrototype
         root.EnableInClassList("ar-mode", ARLive);
         page = Box(root, "page");
         var header = Box(page, "header ar-surface");
-        Action(header, "3D", () => Go(4), "nav");
+        NavigationButtons(header);
         Label(header, screen == 6 ? "AR 준비" : screen == 7 ? "기준점 맞추기" : "AR 배치 확인", "title");
         status = Label(page, data.name + " · 저장본 v" + data.layoutRevision, "status ar-surface");
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
@@ -65,7 +65,7 @@ public partial class RoomPrototype
             Text(ar.Status);
             if (!ar.HasCorner) Label(body, "방의 기준 모서리 바닥에 + 표시를 맞추세요. 이 점이 X=0, Z=0이 됩니다.", "meta");
             if (ar.HasCorner) Action(body, "기준점 다시 지정", () => ar.ResetAlignment(), "text-action");
-            Action(body, "방 치수 수정", () => Go(2), "text-action");
+            Action(body, "방 치수 수정", EditRoomSetup, "text-action");
             arMain = Action(footer, ar.Aligned ? "외곽 확인 · 가구 표시" : ar.HasCorner ? "깊이 방향 벽 지정" : "기준 모서리 지정", () => {
                 if (ar.Aligned) { if (ARCanEdit) Go(8); }
                 else if (ar.HasCorner) ar.ChooseDirection();

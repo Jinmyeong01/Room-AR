@@ -95,16 +95,16 @@ public class UIReviewCapture : MonoBehaviour
         yield return null;
         if (addedKeyboard) UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
         Call("Go", 2); Call("Go", 3); Call("Go", 4); Call("Go", 3); Call("HandleBack");
-        Require((int)Get("screen") == 2, "Existing screen history avoids navigation cycles");
+        Require((int)Get("screen") == 4, "Back returns to the actual previous editor without adding another visit");
         Call("Go", 4); Call("Go", 3); Call("HandleBack");
         Require((int)Get("screen") == 4, "Add furniture returns to editor");
         Call("Go", 1); Call("Go", 4); Set("dirty", true);
         string unsaved = JsonUtility.ToJson(data);
-        Call("HandleBack");
-        Require(Get("leaveDialog") != null && (int)Get("screen") == 4, "Unsaved back asks before leaving");
+        Call("Projects");
+        Require((int)Get("screen") == 12, "Unsaved project list asks before leaving");
         yield return Shot("07-back-save-dialog");
         Call("HandleBack");
-        Require(Get("leaveDialog") == null && JsonUtility.ToJson(data) == unsaved && (bool)Get("dirty"),
+        Require((int)Get("screen") == 4 && JsonUtility.ToJson(data) == unsaved && (bool)Get("dirty"),
             "Back dismisses dialog without losing edits");
         Set("dirty", false); Call("Go", 6); Call("Go", 7); Call("HandleBack");
         Require((int)Get("screen") == 6 && !ar.Live, "Back to AR preparation releases camera session");
@@ -112,6 +112,12 @@ public class UIReviewCapture : MonoBehaviour
         Require((int)Get("screen") == 4, "AR preparation returns to editor");
         Call("Go", 6); Call("Go", 7); Call("Go", 8); Call("Go", 9); Call("HandleBack");
         Require((int)Get("screen") == 4, "AR completion skips ended session");
+        Call("Go", 6); Call("Go", 7); Call("Go", 8);
+        // Desktop has no valid AR alignment, which exercises tracking-loss fallback.
+        Call("ARChanged"); Call("HandleBack");
+        Require((int)Get("screen") == 6 && !ar.Live, "Tracking loss keeps back history navigable");
+        Call("HandleBack");
+        Require((int)Get("screen") == 4, "Back after tracking loss returns to editor");
         File.WriteAllText(Path.Combine(output, "navigation-validation.txt"),
             "PASS: Escape Input System binding; screen history; editor return; unsaved prompt; cancel preserves data; AR back and completed session history. Android hardware/gesture and native keyboard need device verification.");
         File.WriteAllText(Path.Combine(output, "validation.txt"), "PASS: UI numeric callbacks; 2D/3D data invariance; save/reload full JSON; dirty/clean revision behavior.\nScreenshots are Windows player at portrait aspect, not Android device captures.");

@@ -62,7 +62,7 @@ public partial class RoomPrototype
     void Number(string label, float value, Action<float> change)
     {
         var wrap = Box(body, "field"); Label(wrap, label, "field-label");
-        var f = new FloatField { value = value, isDelayed = true }; f.AddToClassList("input"); wrap.Add(f);
+        var f = new FloatField { name = label, value = value, isDelayed = true }; f.AddToClassList("input"); wrap.Add(f);
         var error = Label(wrap, "", "field-error"); error.style.display = DisplayStyle.None;
         f.RegisterValueChangedCallback(e => {
             if (screen == 8 && !ARCanEdit) { f.SetValueWithoutNotify(e.previousValue); message = "추적과 기준점을 다시 확인해 주세요."; return; }
@@ -73,7 +73,7 @@ public partial class RoomPrototype
             error.style.display = DisplayStyle.None;
             change(e.newValue); dirty = true; Rebuild(); body?.Q<RoomDiagram>()?.MarkDirtyRepaint();
             // Show the model's accepted value after its existing range clamp.
-            RefreshAcceptedValue(f, label);
+            RefreshAcceptedValue(f, label); SyncPoseFields();
         });
         f.RegisterCallback<FocusInEvent>(_ => wrap.schedule.Execute(() => {
             var scroll = wrap.GetFirstAncestorOfType<ScrollView>(); scroll?.ScrollTo(wrap);
@@ -101,26 +101,16 @@ public partial class RoomPrototype
             wrap.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(wrap);
         }).ExecuteLater(250));
     }
-    void Go(int n) {
-        CloseLeaveDialog();
-        RememberScreen(n);
-        if (n < 6 || n > 8) { ar?.End(); if (screenCamera != null) screenCamera.enabled = true; }
-        screen = n; message = ""; Draw();
-    }
-    void Projects()
-    {
-        if (dirty) ConfirmLeaveProject();
-        else Go(1);
-    }
     void Draw()
     {
+        EndPreviewGesture(); rotationSlider = null;
         if (screen >= 6 && screen <= 8) { ARScreen(); return; }
         root.RemoveFromClassList("ar-mode");
         root.Clear(); preview = null; previewImage = null;
         page = Box(root, "page");
         var header = Box(page, "header");
-        if (screen != 1) Action(header, "목록", Projects, "nav");
-        var titles = new[] { "", "내 공간", "방 구성", "가구 추가", "배치 편집", "검토 · 저장", "AR 준비", "기준점 맞추기", "AR 확인 · 수정", "결과 요약" };
+        NavigationButtons(header);
+        var titles = new[] { "", "내 공간", "방 구성", "가구 추가", "배치 편집", "검토 · 저장", "AR 준비", "기준점 맞추기", "AR 확인 · 수정", "결과 요약", "방 구성 방법", "도면 입력", "변경 사항" };
         Label(header, titles[screen], "title");
         status = Label(page, "", "status");
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
@@ -131,7 +121,7 @@ public partial class RoomPrototype
             Action(mode, "평면", () => { top = true; Draw(); }, top ? "segment selected" : "segment");
             Action(mode, "3D", () => { top = false; Draw(); }, !top ? "segment selected" : "segment");
             Label(toolbar, $"{data.w:0.##} × {data.d:0.##} m", "meta");
-            AddPreview(page, true);
+            AddPreview(page, true); PreviewTools(page);
         }
 
         var scroll = new ScrollView(ScrollViewMode.Vertical);
@@ -145,18 +135,32 @@ public partial class RoomPrototype
             case 4: EditorForm(); break;
             case 5: ReviewScreen(); break;
             case 9: ReviewScreen(); break;
+            case 10: RoomInputChoice(); break;
+            case 11: PlanInput(); break;
+            case 12: LeaveScreen(); break;
         }
         Rebuild(); ApplySafeArea();
     }
     void Home()
     {
+        if (dirty) {
+            Label(body, "작성 중인 프로젝트가 있습니다", "section-title");
+            Label(body, data.name, "row-title");
+            Text("이전 화면으로 돌아와도 입력한 방 정보와 가구 배치는 유지됩니다.");
+            Action(body, "작성 중인 프로젝트 계속", ResumeDraft, "primary");
+            Action(body, "저장하고 목록 보기", () => { if (Save()) Draw(); }, "secondary");
+            Action(body, "저장 여부 선택 후 목록 보기", () => ConfirmLeave(false), "text-action");
+            Action(footer, "새 프로젝트", StartProject, "secondary");
+            return;
+        }
         Label(body, "저장한 프로젝트", "section-title");
         int count = 0;
         foreach (var file in Directory.GetFiles(Application.persistentDataPath, "*.json")) {
             try {
                 var saved = JsonUtility.FromJson<RoomData>(File.ReadAllText(file));
                 if (saved == null || saved.schemaVersion != 1) continue;
-                var b = Action(body, "", () => { data = saved; dirty = false; selected = 0; Go(4); }, "project-row");
+                if(saved.floorplan!=null && !string.IsNullOrEmpty(saved.floorplan.schema))FloorplanGeometry.Validate(saved.floorplan);
+                var b = Action(body, "", () => { data = saved; dirty = false; selected = 0; screenHistory.Clear(); Go(4); }, "project-row");
                 b.Add(new RoomDiagram(saved)); Label(b, saved.name, "row-title");
                 Label(b, $"{saved.w:0.##} × {saved.d:0.##} m  ·  가구 {saved.furniture.Count}개", "meta");
                 Label(b, $"저장본 v{saved.layoutRevision}  ·  이어서 편집", "meta");
@@ -175,20 +179,38 @@ public partial class RoomPrototype
             dirty = true; Go(4);
         }, "text-action");
         Label(body, "프로젝트는 이 기기에 저장됩니다.", "meta");
-        Action(footer, "새 프로젝트", () => { data = new RoomData(); dirty = true; Go(2); }, "primary");
+        Action(footer, "새 프로젝트", StartProject, "primary");
     }
     void RoomForm()
     {
-        body.Add(new RoomDiagram(data, false));
+        if (data.roomInput == "plan") {
+            if(HasAnalyzedPlan)AddAnalysisPreview(body);else AddPlanPreview(body);
+            Action(body, "도면 이미지 변경", () => Go(11), "text-action");
+        } else body.Add(new RoomDiagram(data, false));
         Name("프로젝트명", data.name, v => data.name = v);
         
+        if(HasAnalyzedPlan) {
+            Label(body,"도면 전체의 실제 크기","section-title");
+            Text("분석 미리보기에서 건물의 왼쪽 끝부터 오른쪽 끝까지 실제 길이를 입력해 주세요. 사진 여백은 제외합니다. 세로 길이는 도면 비율을 유지해 계산합니다.");
+            UnityEngine.UIElements.Button next=null;
+            var confirmed=new Toggle("입력한 너비를 실제 길이로 확인했습니다") {value=data.planScaleConfirmed};
+            Label depthLabel=null;
+            Number("너비 (m)",data.w,v=>{data.w=Mathf.Clamp(v,.5f,100);data.d=data.w*data.floorplan.depth/data.floorplan.width;data.planScaleConfirmed=false;confirmed.SetValueWithoutNotify(false);next?.SetEnabled(false);if(depthLabel!=null)depthLabel.text=$"도면 비율로 계산한 깊이: {data.d:0.##} m";});
+            depthLabel=Label(body,$"도면 비율로 계산한 깊이: {data.d:0.##} m","meta");
+            Number("높이 (m)",data.h,v=>data.h=Mathf.Clamp(v,.5f,10));
+            Label(body,"높이는 벽의 실제 높이를 입력합니다. AI가 사진만으로 실제 길이나 벽 높이를 측정하는 것은 아닙니다.","note");
+            body.Add(confirmed);confirmed.RegisterValueChangedCallback(e=>{data.planScaleConfirmed=e.newValue;dirty=true;next?.SetEnabled(e.newValue);});
+            Action(body,"구성 방법 다시 선택",()=>Go(10),"text-action");
+            next=Action(footer,"가구 등록으로",()=>Go(3),"primary");next.SetEnabled(data.planScaleConfirmed);return;
+        }
         Label(body, "방 크기", "section-title");
-        Number("너비 (m)", data.w, v => data.w = Mathf.Clamp(v, .5f, 30));
-        Number("깊이 (m)", data.d, v => data.d = Mathf.Clamp(v, .5f, 30));
+        Number("너비 (m)", data.w, v => {data.w = Mathf.Clamp(v, .5f, 30);data.planScaleConfirmed=false;});
+        Number("깊이 (m)", data.d, v => {data.d = Mathf.Clamp(v, .5f, 30);data.planScaleConfirmed=false;});
         Number("높이 (m)", data.h, v => data.h = Mathf.Clamp(v, .5f, 10));
         Label(body, "직사각형 방 기준 · 1 m = 100 cm", "meta");
-        Label(body, "도면 AI 분석은 아직 연결되지 않았습니다. 직접 입력으로 계속할 수 있습니다.", "note");
-        Action(footer, "가구 등록으로", () => Go(3), "primary");
+        if (data.roomInput == "plan") Label(body, "도면 입력 화면에서 AI 분석을 완료해 주세요.", "note");
+        Action(body, "구성 방법 다시 선택", () => Go(10), "text-action");
+        Action(footer, "가구 등록으로", () => Go(3), "primary").SetEnabled(data.roomInput != "plan");
     }
     void FurnitureTypes()
     {
@@ -203,6 +225,7 @@ public partial class RoomPrototype
             var t = type;
             var b = Action(body, "", () => {
                 data.furniture.Add(new FurnitureData { name = t, type = t, w = t == "의자" ? .5f : 1.2f, d = t == "침대" ? 2 : .6f, h = t == "침대" ? .4f : .8f });
+                PlaceInPlanRoom(data.furniture[data.furniture.Count-1]);
                 selected = data.furniture.Count - 1; dirty = true; Go(4);
             }, "project-row");
             b.AddToClassList("catalog-row"); b.Add(new RoomDiagram(t)); var details = Box(b, "catalog-details"); Label(details, t, "row-title");
@@ -213,6 +236,8 @@ public partial class RoomPrototype
     }
     void EditorForm()
     {
+        rotationSlider = null;
+        if(HasAnalyzedPlan)PlanPlacementTools();
         var row = Box(body, "section-row"); Label(row, $"가구 {data.furniture.Count}개", "section-title");
         if (data.furniture.Count > 0) Action(row, renameFurniture ? "이름 접기" : "이름 변경", () => { renameFurniture = !renameFurniture; Draw(); }, "nav");
         Action(row, "추가", () => Go(3), "nav");
@@ -220,8 +245,9 @@ public partial class RoomPrototype
         choices.verticalScrollerVisibility = ScrollerVisibility.Hidden; body.Add(choices);
         for (int i = 0; i < data.furniture.Count; i++) {
             int index = i; var f = data.furniture[i];
-            Action(choices.contentContainer, f.name + (f.removed ? " · 제거 예정" : "") + (i == selected ? " · 선택됨" : ""),
+            var chip = Action(choices.contentContainer, f.name + (f.removed ? " · 제거 예정" : "") + (i == selected ? " · 선택됨" : ""),
                 () => { selected = index; Draw(); }, i == selected ? "chip selected" : "chip");
+            if (i == selected) choices.schedule.Execute(() => { if (chip.panel != null) choices.ScrollTo(chip); }).ExecuteLater(30);
         }
         if (data.furniture.Count == 0) {
             Label(body, "가구를 추가해 배치를 시작하세요.", "empty");
@@ -235,7 +261,13 @@ public partial class RoomPrototype
                 Number("너비 (m)", f.w, v => f.w = Mathf.Clamp(v, .1f, 10));
                 Number("깊이 (m)", f.d, v => f.d = Mathf.Clamp(v, .1f, 10));
                 Number("높이 (m)", f.h, v => f.h = Mathf.Clamp(v, .1f, 5));
-                Label(body, string.IsNullOrEmpty(f.catalogId) ? "부위 형상은 유형 기본값을 사용합니다." : "제품 제원 기반 단순 형상 · 미확인 부위는 예시 비율", "meta");
+                var product = Product(f.catalogId);
+                Label(body, product != null && product.HasVisualMesh ? "AI 경량 메시 · 크기를 바꾸면 형상도 함께 확대·축소됩니다." : "부위 형상은 유형 기본값을 사용합니다.", "meta");
+                if (product != null) {
+                    if (!string.IsNullOrEmpty(product.sizeNote)) Label(body, product.sizeNote, "note");
+                    if (!string.IsNullOrEmpty(product.geometryNote)) Label(body, product.geometryNote, "meta");
+                    Action(body, "상품 기본 크기로 복원", () => { var defaults = product.Place(); f.w = defaults.w; f.d = defaults.d; f.h = defaults.h; dirty = true; Draw(); }, "text-action");
+                }
             } else {
                 var destination = body;
                 body = Box(destination, "field-row");
@@ -243,11 +275,12 @@ public partial class RoomPrototype
                 Number("세로 Z (m)", f.z, v => f.z = v);
                 body = destination;
                 Number("회전 (°)", f.yaw, v => f.yaw = v);
+                AddRotationControls();
             }
             Action(body, f.removed ? "가구 복원" : "가상 제거", () => { f.removed = !f.removed; dirty = true; Draw(); }, "text-action");
             Label(body, "가상 제거는 이 배치에서만 숨깁니다. 언제든 복원할 수 있습니다.", "meta");
         }
-        Action(body, "방 치수 수정", () => Go(2), "text-action");
+        Action(body, "방 치수 수정", EditRoomSetup, "text-action");
         Action(body, "배치 검토", () => Go(5), "text-action"); footer.AddToClassList("footer-actions"); Action(footer, "기기에 저장", () => Save(), "secondary"); Action(footer, "AR로 확인", RequestAR, "primary");
     }
     void ReviewScreen()
@@ -278,6 +311,7 @@ public partial class RoomPrototype
         previewImage = new Image { scaleMode = ScaleMode.StretchToFill, pickingMode = PickingMode.Ignore };
         previewImage.AddToClassList("preview-image"); preview.Add(previewImage);
         preview.RegisterCallback<GeometryChangedEvent>(_ => ResizePreview());
+        if (editor) BindPreviewInput();
         ResizePreview();
     }
     void ResizePreview()
@@ -320,11 +354,11 @@ public partial class RoomPrototype
     }
     void OnDestroy()
     {
-        backAction?.Dispose();
+        DisposeBackNavigation();
+        EndPreviewGesture(); CancelPlanAnalysis(); ReleasePlanAssets(); ReleaseAnalyzedPlanAssets();
+        FurnitureVisualMeshes.ClearCache();
         if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
     }
 }
-
-
 
 
