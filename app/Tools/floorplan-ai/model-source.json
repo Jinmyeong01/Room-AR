@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/CubiCasa/CubiCasa5k",
+  "commit": "c34440266665a11f4484eb06cd2e4b7d72ad76c1",
+  "checkpoint": "model_best_val_loss_var.pkl",
+  "checkpointSha256": "dd20b4e1bf1d670f2125107b079df06958b1ccd36e49a464ab739aeb00b8e7a2",
+  "files": {
+    "floortrans/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "floortrans/models/__init__.py": "9eb6b4906a922a8ceee9e925e89495408a0b163a64b30e13b52334957973b646",
+    "floortrans/models/model_1427.py": "1b602dc086d3ea7f0eaefb480156c10e6e09bae073c08976c43fb0493613b921",
+    "floortrans/models/hg_furukawa_original.py": "05a07265d9ec8cade5228b834645af00c655e1413b21d02b0b3183d041f7752a"
+  }
+}

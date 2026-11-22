@@ -20,7 +20,7 @@ public partial class RoomPrototype
     void ARChanged()
     {
         if (screen < 6 || screen > 8) return;
-        if (screen == 8 && !ARCanEdit) screen = 7;
+        if (screen == 8 && !ARCanEdit) { ReturnToARAlignment(); return; }
         Draw();
     }
     void ARScreen()
@@ -30,12 +30,12 @@ public partial class RoomPrototype
         root.EnableInClassList("ar-mode", ARLive);
         page = Box(root, "page");
         var header = Box(page, "header ar-surface");
-        Action(header, "3D", () => Go(4), "nav");
+        NavigationButtons(header);
         Label(header, screen == 6 ? "AR 준비" : screen == 7 ? "기준점 맞추기" : "AR 배치 확인", "title");
         status = Label(page, data.name + " · 저장본 v" + data.layoutRevision, "status ar-surface");
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
         if (ARLive) {
-            arViewport = Box(page, "ar-viewport");
+            header.AddToClassList("live-header"); status.style.display = DisplayStyle.None; arViewport = Box(page, "ar-viewport");
             var target = Label(arViewport, "+", "ar-target");
             target.pickingMode = PickingMode.Ignore;
             arReadout = Label(arViewport, "바닥 인식 중", "ar-readout");
@@ -46,7 +46,7 @@ public partial class RoomPrototype
         body = panel.contentContainer; body.AddToClassList("content");
         footer = Box(page, "footer"); arMain = null; arEditControls = null;
         if (!ARLive) {
-            Label(body, "실제 방에서\n배치 확인하기", "hero-title");
+            body.Add(new RoomDiagram(data)); Label(body, "내 방에서 배치 확인", "hero-title");
             Text(ar.Status);
             Label(body, dirty ? "변경 사항을 저장한 뒤 카메라 권한을 요청합니다. 취소하려면 3D로 돌아가세요." : "저장한 배치안을 사용합니다. 카메라는 AR 시작을 누른 후에만 켜집니다.", "note");
             Label(body, "바닥이 잘 보이는 밝은 공간에서 시작하세요. 카메라 영상을 서버에 업로드하지 않습니다.", "meta");
@@ -58,16 +58,14 @@ public partial class RoomPrototype
             }, "primary");
             arMain.SetEnabled(!ar.Busy);
         } else if (screen == 6) {
-            Label(body, "바닥과 벽을 천천히 비춰 주세요", "section-title");
-            Text(ar.Status);
-            Label(body, "보이는 평면만 인식합니다. 방 전체 실측이 완료된 것은 아닙니다.", "meta");
+            Label(body, "바닥을 천천히 비춰 주세요", "scan-instruction"); if (!ar.Tracking) Text(ar.Status);
             arMain = Action(footer, "기준점 맞추기", () => { if (ar.Tracking && ar.FloorCount > 0) { ar.ResetAlignment(); Go(7); } }, "primary");
         } else if (screen == 7) {
             Label(body, ar.Aligned ? "방 외곽을 확인하세요" : ar.HasCorner ? "2. 깊이 방향 벽 지정" : "1. 기준 모서리 지정", "section-title");
             Text(ar.Status);
             if (!ar.HasCorner) Label(body, "방의 기준 모서리 바닥에 + 표시를 맞추세요. 이 점이 X=0, Z=0이 됩니다.", "meta");
             if (ar.HasCorner) Action(body, "기준점 다시 지정", () => ar.ResetAlignment(), "text-action");
-            Action(body, "방 치수 수정", () => Go(2), "text-action");
+            Action(body, "방 치수 수정", EditRoomSetup, "text-action");
             arMain = Action(footer, ar.Aligned ? "외곽 확인 · 가구 표시" : ar.HasCorner ? "깊이 방향 벽 지정" : "기준 모서리 지정", () => {
                 if (ar.Aligned) { if (ARCanEdit) Go(8); }
                 else if (ar.HasCorner) ar.ChooseDirection();
@@ -122,3 +120,4 @@ public partial class RoomPrototype
         if (screenCamera != null) screenCamera.enabled = !ARLive;
     }
 }
+

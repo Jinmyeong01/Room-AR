@@ -1,0 +1,302 @@
+{
+  "source_run": "2026-11-16 missing-parts and simplification experiment",
+  "format": "RMV1 little-endian; Unity metres/Y-up; pivot normalized at runtime",
+  "manual_geometry": false,
+  "human_candidate_selection": true,
+  "entries": [
+    {
+      "id": "CHAIR-001",
+      "source_url": "https://www.ikea.com/kr/ko/p/sandsberg-chair-black-80605430/",
+      "source_glb_sha256": "f4a72c11e8160cfd43bac2e51fa4ab9cdcc41a0555f39034f2e00effabf79541",
+      "unity_mesh_sha256": "9b2f2d94d0f1737c5773cb8026b55a7131168f345746db677d2cf59921e27962",
+      "triangles": 20000,
+      "vertices": 9493,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 390,
+        "depth": 470,
+        "height": 770
+      },
+      "placement_dimensions_mm": [
+        390,
+        770,
+        470
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "CHAIR-002",
+      "source_url": "https://www.ikea.com/kr/ko/p/kyrre-stool-birch-80420040/",
+      "source_glb_sha256": "863b67c8adc373707bb0ef40ac167148f5b8fe7c3f565e126d4dfc5a106742f6",
+      "unity_mesh_sha256": "bafe153ab330935e9dfb560191c99b41384d30c3d0f4b409d7b23654bcc771d7",
+      "triangles": 20000,
+      "vertices": 10002,
+      "model": "2mv-standard-single",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 420,
+        "depth": 480,
+        "height": 450
+      },
+      "placement_dimensions_mm": [
+        420,
+        450,
+        480
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "CHAIR-003",
+      "source_url": "https://www.ikea.com/kr/ko/p/bergmund-chair-black-gunnared-medium-grey-s49384313/",
+      "source_glb_sha256": "1286150805f994249a8ad5fdf2fc09f823b89f704bbb85a61753c7134b249319",
+      "unity_mesh_sha256": "740123d9e60fc0b4d63637da35bab1889a4d4a1a943f8443db8c55fe9d71c27b",
+      "triangles": 20000,
+      "vertices": 10002,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 520,
+        "depth": 590,
+        "height": 960
+      },
+      "placement_dimensions_mm": [
+        520,
+        960,
+        590
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "CHAIR-004",
+      "source_url": "https://www.ikea.com/kr/ko/p/poaeng-armchair-black-vissle-deep-green-s89625320/",
+      "source_glb_sha256": "91c4c8cfdc7ed6598d33e205d08a8c2949992df32c98ca8cba86109c43058683",
+      "unity_mesh_sha256": "29290f58faefc13b139d7df468ba412a6c9d046e2f7dc445796a2f669e35232e",
+      "triangles": 20000,
+      "vertices": 9992,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 680,
+        "depth": 820,
+        "height": 1000
+      },
+      "placement_dimensions_mm": [
+        680,
+        1000,
+        820
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "CHAIR-005",
+      "source_url": "https://www.ikea.com/kr/ko/p/marius-stool-black-00162380/",
+      "source_glb_sha256": "65d819ce32408710288acc8c6d59ccd1f52c3ebc07c4b5663b43648eced5190c",
+      "unity_mesh_sha256": "fd4f0814b969938cbfab9e406c8ea9c5e22bf74e099f11b50d8c98f7f844b2bc",
+      "triangles": 20000,
+      "vertices": 9986,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 400,
+        "depth": null,
+        "height": null
+      },
+      "placement_dimensions_mm": [
+        400,
+        583,
+        380
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "DESK-001",
+      "source_url": "https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/",
+      "source_glb_sha256": "222a4680b51964060d29aadda75ee3c828462108798455cc5328e8d4ec9f1e82",
+      "unity_mesh_sha256": "010c92d36e86a311be2af5fe2c56f146649ca558fa4a9257d95e4350d8e24605",
+      "triangles": 20000,
+      "vertices": 10001,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 1000,
+        "depth": 600,
+        "height": 740
+      },
+      "placement_dimensions_mm": [
+        1000,
+        740,
+        600
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "DESK-002",
+      "source_url": "https://www.ikea.com/kr/ko/p/micke-desk-white-80354276/",
+      "source_glb_sha256": "69c33b1069f02ae00512e69943dc79b44a2fee591d3730dd38ad46eedeafc82b",
+      "unity_mesh_sha256": "32b4d94f9e1bf1e2219750e5c5f746e68e420f883d3036ced5f2b10788573c7c",
+      "triangles": 20000,
+      "vertices": 10000,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 1050,
+        "depth": 500,
+        "height": 750
+      },
+      "placement_dimensions_mm": [
+        1050,
+        750,
+        500
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "DESK-003",
+      "source_url": "https://www.ikea.com/kr/ko/p/micke-corner-workstation-white-20354284/",
+      "source_glb_sha256": "c92e5c4b5a413e995706bc52e8e419b4996127044a05a1666674509a20c4be31",
+      "unity_mesh_sha256": "33e1cdc036e4008cfca8e25437bc1fa4d52ce859a9834b61ebe163b38bc3c1b4",
+      "triangles": 20000,
+      "vertices": 9999,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width_max": 1000,
+        "depth": 1000,
+        "height": 1420
+      },
+      "placement_dimensions_mm": [
+        1000,
+        1420,
+        1000
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "BED-001",
+      "source_url": "https://www.ikea.com/kr/ko/p/vevelstad-bed-frame-white-80518273/",
+      "source_glb_sha256": "cbb1eafee7f17ff94a6e945793c4a28b11ead4a97ea660fcbb0738c208996563",
+      "unity_mesh_sha256": "9500a24143dee4a512ad91f1d26ac4439c23da6caab58e1d96ca53f609d54a14",
+      "triangles": 20000,
+      "vertices": 10001,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 1260,
+        "depth": 2070,
+        "height": 270
+      },
+      "placement_dimensions_mm": [
+        1260,
+        454,
+        2070
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "BED-002",
+      "source_url": "https://www.ikea.com/kr/ko/p/slattum-upholstered-bed-frame-vissle-dark-grey-70571242/",
+      "source_glb_sha256": "625507846c9895a440113f0d32d98054c340d854eaf7638cc3499129c1ffba57",
+      "unity_mesh_sha256": "a61f90141ca5fbb87911080d216bc27793a47b3d77b517bc1e0550d050b7e657",
+      "triangles": 20000,
+      "vertices": 10002,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 1240,
+        "depth": 2060,
+        "height": 850
+      },
+      "placement_dimensions_mm": [
+        1240,
+        850,
+        2060
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "BED-003",
+      "source_url": "https://www.ikea.com/kr/ko/p/malm-ottoman-bed-white-90404803/",
+      "source_glb_sha256": "e3c7923961856ea43c9c3638630ad8a6abef7e49f312a8f70547af2f04a7771d",
+      "unity_mesh_sha256": "dcb8c31bd32020772dd7306bdefc11d606664c6b2abcd5921fffeaf79ee8a009",
+      "triangles": 20000,
+      "vertices": 9996,
+      "model": "2-standard",
+      "preprocessing": "GroundingDINO + SAM",
+      "dimensions_input_mm": {
+        "width": 1660,
+        "depth": 2090,
+        "height": 1000
+      },
+      "placement_dimensions_mm": [
+        1660,
+        1000,
+        2090
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "WARDROBE-001",
+      "source_url": "https://www.ikea.com/kr/ko/p/kleppstad-wardrobe-with-3-doors-white-80441759/",
+      "source_glb_sha256": "838023c299a7c6008230d9dd8ffd84ed89816a2e5c4c85bde26a5d8faf1d914f",
+      "unity_mesh_sha256": "1ddc3ad1cc9cbca5d0eb05275fc313966e360cb6b767ebb7f938186aefbe931c",
+      "triangles": 40000,
+      "vertices": 20002,
+      "model": "2mv-standard-single",
+      "preprocessing": "U2Net baseline retained for panel details",
+      "dimensions_input_mm": {
+        "width": 1170,
+        "depth": 550,
+        "height": 1760
+      },
+      "placement_dimensions_mm": [
+        1170,
+        1760,
+        550
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "WARDROBE-002",
+      "source_url": "https://www.ikea.com/kr/ko/p/kleppstad-wardrobe-with-sliding-doors-white-30437241/",
+      "source_glb_sha256": "3d5a2566c04caaa9054bb8d010506148fe8b9f085d299640d0fff08587a9ab28",
+      "unity_mesh_sha256": "f7e578fa21303530b5f2cdf90f86b54bd7332d6908957dda25175f15f4b12b8f",
+      "triangles": 40000,
+      "vertices": 20002,
+      "model": "2-standard",
+      "preprocessing": "U2Net baseline retained for panel details",
+      "dimensions_input_mm": {
+        "width": 1170,
+        "depth": 550,
+        "height": 1760
+      },
+      "placement_dimensions_mm": [
+        1170,
+        1760,
+        550
+      ],
+      "collision_model": false
+    },
+    {
+      "id": "WARDROBE-003",
+      "source_url": "https://www.ikea.com/kr/ko/p/visthus-wardrobe-grey-white-30347617/",
+      "source_glb_sha256": "96228facd2d8ae20b3f4144922dc31f5d8b6423f46f7ca2f570943f2141da349",
+      "unity_mesh_sha256": "20f0f3ff3dd0ca067fc609a6e73f7c35ff1ff92f3a6007bdba2f5c420db1bce0",
+      "triangles": 40000,
+      "vertices": 20000,
+      "model": "2-standard",
+      "preprocessing": "U2Net baseline retained for panel details",
+      "dimensions_input_mm": {
+        "width": 1220,
+        "depth": 590,
+        "height": 2160
+      },
+      "placement_dimensions_mm": [
+        1220,
+        2160,
+        590
+      ],
+      "collision_model": false
+    }
+  ]
+}
