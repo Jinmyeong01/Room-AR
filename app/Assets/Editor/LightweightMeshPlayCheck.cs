@@ -1,0 +1,663 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+// Runs the real application in Editor Play mode. No scene, prefab, or user save is overwritten.
+[InitializeOnLoad]
+public static class LightweightMeshPlayCheck
+{
+    const string Key = "RoomAR.MeshPlayCheck.";
+    const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+    static readonly Stack<IEnumerator> steps = new();
+    static readonly List<string> passes = new(), errors = new();
+    static readonly List<string> ownSaves = new();
+    static RoomPrototype app;
+    static double deadline;
+    static double enterAfter;
+    static string output;
+    static EditorWindow gameView;
+    [Serializable] class Result {
+        public string status, unityVersion, utc, evidence, error;
+        public string[] assertions, runtimeErrors;
+    }
+
+    static LightweightMeshPlayCheck()
+    {
+        EditorApplication.playModeStateChanged += StateChanged;
+        EditorApplication.update += CheckRequestedRerun;
+    }
+
+    // Only the explicitly launched check session listens for a local rerun request.
+    // Normal project opens do not run tests or touch user scenes automatically.
+    static void CheckRequestedRerun()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "--mesh-check-output");
+        if (i < 0 || i + 1 >= args.Length) return;
+        var request = Path.Combine(args[i + 1], "rerun.request");
+        if (!File.Exists(request)) return;
+        File.Delete(request);
+        Run();
+    }
+
+    [MenuItem("Room AR/Run lightweight mesh Play checks")]
+    public static void Run()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+            throw new InvalidOperationException("Stop Play mode before starting this check.");
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "--mesh-check-output");
+        output = i >= 0 && i + 1 < args.Length ? args[i + 1]
+            : EditorUtility.SaveFolderPanel("Save Play mode test evidence", "", "");
+        if (string.IsNullOrEmpty(output)) return;
+        // Do not silently discard a developer's unsaved scene when invoked from the menu.
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "result.json"), "{\"status\":\"starting\"}");
+        SessionState.SetString(Key + "output", output);
+        SessionState.SetBool(Key + "active", true);
+        SessionState.SetBool(Key + "quit", args.Contains("--mesh-check-quit"));
+        EditorSceneManager.OpenScene("Assets/Prototype.unity");
+        UIAssets.Prepare();
+        AppBranding.Configure();
+        ConfigurePortraitView();
+        // Let the Editor's deferred startup tasks create UserSettings/Search.index first.
+        // Starting Play immediately from -executeMethod prevents that initialization.
+        enterAfter = EditorApplication.timeSinceStartup + 3;
+        EditorApplication.update -= EnterWhenReady;
+        EditorApplication.update += EnterWhenReady;
+    }
+
+    static void EnterWhenReady() {
+        if (EditorApplication.timeSinceStartup < enterAfter || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+        EditorApplication.update -= EnterWhenReady;
+        EditorApplication.isPlaying = true;
+    }
+
+    [MenuItem("Room AR/Set portrait Game view")]
+    public static void ConfigurePortraitView()
+    {
+        // Editor-only reflection: Unity exposes no public API for adding Game view sizes.
+        // This affects the local preview size, never the player's UI or project settings.
+        var editor = typeof(EditorWindow).Assembly;
+        var sizesType = editor.GetType("UnityEditor.GameViewSizes");
+        var sizes = typeof(ScriptableSingleton<>).MakeGenericType(sizesType).GetProperty("instance").GetValue(null);
+        var group = sizesType.GetProperty("currentGroup").GetValue(sizes);
+        var type = group.GetType();
+        var texts = (string[])type.GetMethod("GetDisplayTexts").Invoke(group, null);
+        int index = Array.FindIndex(texts, s => s.StartsWith("Room AR phone"));
+        if (index < 0) {
+            var sizeType = editor.GetType("UnityEditor.GameViewSizeType");
+            var size = Activator.CreateInstance(editor.GetType("UnityEditor.GameViewSize"),
+                Enum.Parse(sizeType, "FixedResolution"), 720, 1560, "Room AR phone");
+            type.GetMethod("AddCustomSize").Invoke(group, new[] { size });
+            index = (int)type.GetMethod("GetTotalCount").Invoke(group, null) - 1;
+        }
+        gameView = EditorWindow.GetWindow(editor.GetType("UnityEditor.GameView"));
+        gameView.GetType().GetProperty("selectedSizeIndex").SetValue(gameView, index);
+        gameView.Show(); gameView.Repaint();
+    }
+
+    static void StateChanged(PlayModeStateChange state)
+    {
+        if (!SessionState.GetBool(Key + "active", false)) return;
+        if (state == PlayModeStateChange.EnteredPlayMode) {
+            output = SessionState.GetString(Key + "output", "");
+            passes.Clear(); errors.Clear(); ownSaves.Clear(); steps.Clear();
+            File.WriteAllText(Path.Combine(output, "progress.log"), "");
+            Application.runInBackground = true;
+            Application.logMessageReceived += OnLog;
+            gameView = EditorWindow.GetWindow(typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView"));
+            gameView.Show();
+            deadline = EditorApplication.timeSinceStartup + 240;
+            File.WriteAllText(Path.Combine(output, "result.json"), "{\"status\":\"running_in_unity_play_mode\"}");
+            steps.Push(CheckApp());
+            EditorApplication.update += Tick;
+        } else if (state == PlayModeStateChange.EnteredEditMode) {
+            bool quit = SessionState.GetBool(Key + "quit", false);
+            int exit = SessionState.GetInt(Key + "exit", 1);
+            SessionState.SetBool(Key + "active", false);
+            if (quit) EditorApplication.Exit(exit);
+        }
+    }
+
+    static void OnLog(string text, string stack, LogType type) {
+        if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+            errors.Add(text + "\n" + stack);
+    }
+    static void Tick()
+    {
+        try {
+            gameView?.Repaint();
+            if (EditorApplication.timeSinceStartup > deadline) throw new TimeoutException("Play check exceeded 240 seconds");
+            if (steps.Count == 0) { Finish(null); return; }
+            var next = steps.Peek();
+            if (!next.MoveNext()) { steps.Pop(); return; }
+            if (next.Current is IEnumerator nested) steps.Push(nested);
+        } catch (Exception e) { Finish(e); }
+    }
+    static IEnumerator Wait(float seconds = .2f) {
+        double end = EditorApplication.timeSinceStartup + seconds;
+        while (EditorApplication.timeSinceStartup < end) yield return null;
+    }
+    static T Get<T>(string field) => (T)typeof(RoomPrototype).GetField(field, Fields).GetValue(app);
+    static CatalogItem[] Products => JsonUtility.FromJson<CatalogList>(Resources.Load<TextAsset>("FurnitureCatalog").text).products;
+    static CatalogItem Product(string id) => Products.Single(p => p.id == id);
+    static RoomData Data => Get<RoomData>("data");
+    static VisualElement Root => app.GetComponent<UIDocument>().rootVisualElement;
+    static void Require(bool ok, string description) {
+        if (!ok) throw new Exception(description);
+        passes.Add(description);
+        Debug.Log("MESH PLAY PASS: " + description);
+        File.AppendAllText(Path.Combine(output, "progress.log"), description + "\n");
+    }
+    static Button Button(string text) {
+        var buttons = Root.Query<Button>().ToList();
+        var button = buttons.SingleOrDefault(b => b.text == text);
+        if (button == null) throw new Exception("Missing UI button: " + text + "; screen=" + Get<int>("screen") +
+            "; available=" + string.Join(" | ", buttons.Select(b => b.text)) +
+            "; attached=" + (Root.panel != null) + "; rootMatches=" + ReferenceEquals(Root, Get<VisualElement>("root")));
+        return button;
+    }
+    static void Press(Button button) {
+        button.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(button);
+        button.Focus();
+        using var e = NavigationSubmitEvent.GetPooled();
+        e.target = button;
+        button.SendEvent(e);
+    }
+    static void Press(string text) => Press(Button(text));
+    static Button Row(string title) => Root.Query<Button>().ToList().Single(b =>
+        b.Query<Label>(className: "row-title").ToList().Any(l => l.text == title));
+    static void Number(string label, float value) {
+        var field = Root.Query<FloatField>().ToList().Single(f =>
+            f.parent.Q<Label>(className: "field-label")?.text == label);
+        field.value = value; // Sends the real ChangeEvent used by user-entered values.
+    }
+    static void Pose(float x, float z, float yaw) {
+        Number("가로 X (m)", x); Number("세로 Z (m)", z); Number("회전 (°)", yaw);
+    }
+    static void CheckPlaced(CatalogItem product, int count, string route)
+    {
+        Require(Get<int>("screen") == 4 && Data.furniture.Count == count, route + " opens placement: " + product.id);
+        var f = Data.furniture[count - 1];
+        Require(f.catalogId == product.id, route + " exact product identity: " + product.id);
+        var model = Get<List<GameObject>>("models").Last();
+        var filters = model.GetComponentsInChildren<MeshFilter>();
+        Require(filters.Length == 1 && filters[0].name == "Visual mesh", route + " uses lightweight mesh, not primitives: " + product.id);
+        var mesh = filters[0].sharedMesh;
+        Require(mesh != null && mesh.triangles.Length / 3 >= 10000 && mesh.triangles.Length / 3 <= 40000,
+            route + " triangle count: " + product.id);
+        var size = Vector3.Scale(mesh.bounds.size, filters[0].transform.localScale);
+        Require(Vector3.Distance(size, new Vector3(f.w, f.h, f.d)) < .0001f,
+            route + " metre dimensions: " + product.id);
+        Require(Mathf.Abs(mesh.bounds.min.y) < .0001f, route + " floor pivot: " + product.id);
+        Require(model.GetComponentsInChildren<Collider>().Length == 0 && model.GetComponentsInChildren<Rigidbody>().Length == 0,
+            route + " has no collision component: " + product.id);
+    }
+
+    static IEnumerator CheckApp()
+    {
+        yield return Wait(2);
+        app = UnityEngine.Object.FindFirstObjectByType<RoomPrototype>();
+        Require(app != null && app.GetComponent<UIDocument>() != null, "Real RoomPrototype and UIDocument started");
+        Require(Root.panel != null && Root.Query<Button>().ToList().Count > 0, "Runtime UI is attached and contains buttons");
+        Require(Get<UnityEngine.InputSystem.InputAction>("backAction")?.enabled == true,
+            "Integrated Back input action is enabled");
+        Require(!PlayerSettings.SplashScreen.showUnityLogo && PlayerSettings.SplashScreen.logos.Length == 1 &&
+            AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Branding/AppIcon.png") != null,
+            "Teammate branding assets and single-logo startup settings are retained");
+        VisualMeshValidation.Run();
+        FloorplanValidation.Run();
+        Require(true,"Floorplan mesh volume, winding, holes, scale and malformed-input checks pass");
+        Require(true, "All 14 resources validated by Unity Mesh API");
+        Press("새 프로젝트"); yield return Wait();
+        Require(Get<int>("screen") == 10, "New project opens choice of plan or manual input");
+        Require(Button("도면이 있어요") != null && Button("도면 없이 직접 만들기") != null, "Both room input routes are available");
+        yield return Shot("10-room-input-choice");
+        Press("도면 없이 직접 만들기"); yield return Wait();
+        Require(Get<int>("screen") == 2, "Manual route opens room dimensions");
+        string testName = "경량 메시 실행 점검 " + DateTime.Now.ToString("HHmmss");
+        Root.Query<TextField>().First().value = testName;
+        Number("너비 (m)", 6); Number("깊이 (m)", 5); Number("높이 (m)", 2.6f);
+        ownSaves.Add(Path.Combine(Application.persistentDataPath, Data.projectId + ".json"));
+        yield return CheckRoomInputAndBack();
+        Press("가구 등록으로"); yield return Wait();
+        yield return Shot("01-catalog");
+
+        string[] ids = { "CHAIR-001", "DESK-001", "BED-003", "WARDROBE-001" };
+        var poses = new[] { new Vector3(1, 1, 15), new Vector3(2.8f, 1, 0), new Vector3(1.4f, 3.4f, 0), new Vector3(4, 3.4f, 0) };
+        for (int i = 0; i < ids.Length; i++) {
+            if (i > 0) { Press("추가"); yield return Wait(); }
+            var p = Product(ids[i]);
+            var category = Root.Query<Button>().ToList().Single(b => b.text == p.type || b.text == "✓ " + p.type);
+            Press(category); yield return Wait();
+            Press(Row(p.name)); yield return Wait();
+            CheckPlaced(p, i + 1, "catalog button");
+            Pose(poses[i].x, poses[i].y, poses[i].z); yield return Wait();
+            var model = Get<List<GameObject>>("models")[i];
+            Require(Vector3.Distance(model.transform.position, new Vector3(poses[i].x, 0, poses[i].y)) < .0001f &&
+                Quaternion.Angle(model.transform.rotation, Quaternion.Euler(0, poses[i].z, 0)) < .001f,
+                "Position and rotation inputs move actual mesh: " + p.id);
+        }
+        yield return CheckPreviewGestures();
+        // Restore the four comparison placements through the normal numeric UI.
+        for (int i = 0; i < ids.Length; i++) {
+            string name = Product(ids[i]).name;
+            Press(Root.Query<Button>().ToList().Single(b => b.text == name || b.text == name + " · 선택됨"));
+            yield return Wait(); Pose(poses[i].x, poses[i].y, poses[i].z);
+        }
+        yield return Shot("02-four-furniture-3d");
+        string beforeView = JsonUtility.ToJson(Data);
+        Press("평면"); yield return Wait(); yield return Shot("03-floor-plan");
+        Press("3D"); yield return Wait();
+        Require(JsonUtility.ToJson(Data) == beforeView, "2D/3D switching preserves geometry and placement data");
+
+        Press("크기"); yield return Wait();
+        float originalWidth = Data.furniture[3].w;
+        Number("너비 (m)", originalWidth * 1.2f); yield return Wait();
+        Require(Mathf.Abs(Data.furniture[3].w - originalWidth * 1.2f) < .0001f, "Size input changes selected furniture");
+        CheckPlaced(Product(ids[3]), 4, "resize");
+        Press("상품 기본 크기로 복원"); yield return Wait();
+        Require(Mathf.Abs(Data.furniture[3].w - originalWidth) < .0001f, "Product size restore works");
+        Press("위치 · 회전"); yield return Wait();
+        Press("기기에 저장"); yield return Wait();
+        Require(File.Exists(ownSaves[0]) && !Get<bool>("dirty"), "Save button writes project successfully");
+        string savedJson = JsonUtility.ToJson(Data);
+        Press("목록"); yield return Wait(); Press(Row(testName)); yield return Wait();
+        Require(JsonUtility.ToJson(Data) == savedJson, "Saved project row reloads product IDs, sizes, and transforms");
+        Require(Get<List<GameObject>>("models").All(m => m.GetComponentsInChildren<MeshFilter>().Length == 1 &&
+            m.GetComponentInChildren<MeshFilter>().name == "Visual mesh"), "All four saved meshes reappear after reload");
+        yield return Shot("04-reloaded");
+        yield return CheckEditorBack();
+
+        // Hide only these temporary test placements before comparing individual URL models.
+        // The saved four-product project was already checked; these changes are never saved.
+        foreach (var id in ids) {
+            string name = Product(id).name;
+            Press(Root.Query<Button>().ToList().Single(b => b.text == name || b.text == name + " · 선택됨"));
+            yield return Wait(); Press("가상 제거"); yield return Wait();
+        }
+
+        Press("추가"); yield return Wait();
+        foreach (var invalid in new[] { "", "javascript:alert(1)", "https://www.ikea.com/kr/ko/p/unknown-item-00000000/",
+            "https://www.ikea.com.evil.example/kr/ko/p/sandsberg-chair-black-80605430/" }) {
+            Root.Q<TextField>("product-link-input").value = invalid;
+            Press("링크로 가구 찾기"); yield return Wait();
+            Require(Get<int>("screen") == 3 && Data.furniture.Count == 4 && Root.Query<Label>(className: "note").ToList().Any(),
+                "Invalid/unregistered link does not place furniture: " + invalid);
+        }
+        var plain = Products.First(p => !p.HasVisualMesh && !string.IsNullOrEmpty(p.source));
+        Root.Q<TextField>("product-link-input").value = plain.source;
+        Press("링크로 가구 찾기"); yield return Wait();
+        Require(Get<int>("screen") == 3 && Data.furniture.Count == 4 && Button("이 상품을 제원 기반 기본 형상으로 배치") != null,
+            "Registered product without mesh requires explicit basic-shape choice");
+        yield return Shot("05-link-without-model");
+        Root.Q<TextField>("product-link-input").value = "https://example.invalid/changed";
+        yield return Wait();
+        Require(!Root.Query<Button>().ToList().Any(b => b.text == "이 상품을 제원 기반 기본 형상으로 배치"), "Changing link clears stale product action");
+
+        int count = 4;
+        foreach (var p in Products.Where(p => p.HasVisualMesh)) {
+            Root.Q<TextField>("product-link-input").value = p.source + "?utm_source=play-check#details";
+            Press("링크로 가구 찾기"); yield return Wait();
+            CheckPlaced(p, ++count, "product link");
+            if (p.id == "DESK-002") yield return Shot("06-link-desk");
+            Press("가상 제거"); yield return Wait();
+            Press("추가"); yield return Wait();
+        }
+        Require(Get<Transform>("world").GetComponentsInChildren<Collider>(true).Length == 0,
+            "No collision components remain in room after all placements");
+        Require(errors.Count == 0, "No runtime errors, exceptions, or failed assertions");
+    }
+
+    static IEnumerator CheckRoomInputAndBack()
+    {
+        string draft = JsonUtility.ToJson(Data);
+        string id = Data.projectId;
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 10 && JsonUtility.ToJson(Data) == draft, "Back from dimensions keeps draft and returns to input choice");
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 1 && Get<bool>("dirty") && Button("작성 중인 프로젝트 계속") != null,
+            "Back to home retains unsaved draft with resume action");
+        Press("새 프로젝트"); yield return Wait();
+        Require(Get<int>("screen") == 12 && Data.projectId == id, "Starting another project asks before discarding draft");
+        Press("계속 편집"); yield return Wait();
+        Require(Get<int>("screen") == 1 && JsonUtility.ToJson(Data) == draft, "Cancel new-project confirmation preserves draft");
+        Press("작성 중인 프로젝트 계속"); yield return Wait();
+        Require(Get<int>("screen") == 10 && Data.projectId == id, "Resume uses same draft instead of creating another project");
+        yield return Escape();
+        Require(Get<int>("screen") == 1 && Get<bool>("dirty"), "Escape returns to home with resumable draft intact; screen=" + Get<int>("screen") + "; focus=" + Application.isFocused);
+        yield return Escape();
+        Require(Get<int>("screen") == 12 && Data.projectId == id, "Home Escape asks before exiting with draft");
+        yield return Escape();
+        Require(Get<int>("screen") == 1 && JsonUtility.ToJson(Data) == draft, "Escape cancels exit without losing draft");
+        Press("작성 중인 프로젝트 계속"); yield return Wait();
+        Press("도면이 있어요"); yield return Wait();
+        Require(Get<int>("screen") == 11 && !Button("도면 확인 · 방 크기 입력").enabledSelf,
+            "Plan route opens image input and requires an image");
+        string fixture = Path.Combine(output, "test-floorplan.png");
+        File.Copy(Path.GetFullPath(Path.Combine(Application.dataPath,"../Tools/floorplan-ai/tests/floorplan-1506.png")),fixture,true);
+        Require(Invoke<bool>("ImportPlanImage", fixture), "Actual PNG import starts real CubiCasa analysis");
+        while(Get<bool>("planAnalyzing"))yield return Wait(.1f);
+        yield return Wait();
+        Require(Data.floorplan!=null && Data.floorplan.model=="CubiCasa5K / hg_furukawa_original", "Real CubiCasa output applied to uploaded image: "+Get<string>("planAnalysisState"));
+        Require(Data.floorplan.checkpointSha256=="dd20b4e1bf1d670f2125107b079df06958b1ccd36e49a464ab739aeb00b8e7a2", "Previous experiment checkpoint is used");
+        Require(Data.floorplan.device=="cpu" && Data.floorplan.pipelineVersion=="original-grid-wall-cleanup-v1", "CubiCasa stays on CPU with original-grid wall cleanup");
+        Require(Data.floorplan.processedWidth==1024 && Data.floorplan.geometryWidth==1527 && Data.floorplan.geometryHeight==980 && Data.floorplan.width>1024,
+            "Inference stays at 1024 while geometry is restored to the 1527x980 source grid");
+        Require(Data.floorplan.cleanup!=null && Data.floorplan.cleanup.opening_kernel_size==5 && Data.floorplan.cleanup.contour_epsilon_pixels==3 && Data.floorplan.cleanup.minimum_component_area_pixels==400,
+            "Wall cleanup uses the previous GPU experiment parameters at original resolution");
+        Require(Data.floorplan.rooms.Length>1 && Data.floorplan.wall.Length>0, "Inference extracts multiple indoor regions and wall geometry");
+        File.WriteAllText(Path.Combine(output,"floorplan-ai-result.json"),JsonUtility.ToJson(Data.floorplan,true));
+        string encoded = Data.planImageBase64;
+        Require(Data.roomInput == "plan" && encoded.Length > 0 && Root.Q<Image>("floorplan-image-preview")?.image != null,
+            "Imported plan image appears in preview and project data");
+        var analysis=Data.floorplan;
+        Require(!Invoke<bool>("ImportPlanImage", Path.Combine(output, "missing.png")) && Data.planImageBase64 == encoded && Data.floorplan==analysis,
+            "Failed plan import preserves previous valid image and AI geometry");
+        yield return Shot("11-plan-image-input");
+        Press("도면 확인 · 방 크기 입력"); yield return Wait();
+        Require(Get<int>("screen") == 2 && Data.w == 6 && Data.projectId == id,
+            "Plan route preserves existing width and project identity");
+        Require(!Button("가구 등록으로").enabledSelf, "AI route requires explicit real-width confirmation");
+        Number("너비 (m)", 12); Number("높이 (m)",2.6f); yield return Wait();
+        Require(Mathf.Abs(Data.d-12f*analysis.depth/analysis.width)<.0001f, "Calibrated floorplan uses one uniform scale on X and Z");
+        Root.Query<Toggle>().ToList().Single(t=>t.label=="입력한 너비를 실제 길이로 확인했습니다").value=true;
+        Press("가구 등록으로"); yield return Wait();
+        Press("배치 편집으로"); yield return Wait();
+        var planRoot=Get<Transform>("world").Find("AI floorplan");
+        Require(planRoot!=null && planRoot.Find("AI walls")!=null && planRoot.childCount==analysis.rooms.Length+1,
+            "AI output creates actual wall and separate indoor meshes");
+        var wallFilter=planRoot.Find("AI walls").GetComponent<MeshFilter>();
+        Require(wallFilter.sharedMesh.vertexCount>0 && Mathf.Abs(wallFilter.transform.localScale.y-Data.h)<.0001f,
+            "Wall mesh has actual user-entered height");
+        Require(Get<Transform>("world").Find("Reference floorplan image")==null, "Analyzed route replaces flat reference with reconstructed geometry");
+        Require(Get<Transform>("world").GetComponentsInChildren<Collider>(true).Length==0, "Floorplan introduces no collision components");
+        yield return Shot("12-ai-floorplan-walls");
+        Press("평면");yield return Wait();yield return Shot("14-ai-floorplan-top");
+        Press("3D");yield return Wait();
+        var targetRoom=Data.floorplan.rooms[0];
+        Press("추가"); yield return Wait();
+        Press(Root.Query<Button>().ToList().Single(b=>b.text=="의자"||b.text=="✓ 의자"));yield return Wait();
+        Press(Row(Product("CHAIR-001").name));yield return Wait();
+        CheckPlaced(Product("CHAIR-001"),1,"AI floorplan catalog");
+        float scale=Data.w/analysis.width;
+        Require(FloorplanGeometry.Contains(targetRoom.rectangles,Data.furniture[0].x/scale,Data.furniture[0].z/scale),
+            "New furniture starts inside the selected predicted room");
+        Press("추가");yield return Wait();
+        Root.Q<TextField>("product-link-input").value=Product("DESK-001").source;
+        Press("링크로 가구 찾기");yield return Wait();
+        CheckPlaced(Product("DESK-001"),2,"AI floorplan link");
+        Number("가로 X (m)",Data.furniture[1].x+1.5f);yield return Wait();
+        Press("벽 낮게 보기");yield return Wait();
+        Require(Mathf.Abs(Get<Transform>("world").Find("AI floorplan/AI walls").localScale.y-.25f)<.0001f && Data.h==2.6f,
+            "Cutaway walls preserve actual stored wall height");
+        yield return Shot("13-ai-floorplan-furniture");
+        var originalFurniture=Data.furniture[0];
+        var before=new Vector2(originalFurniture.x,originalFurniture.z);
+        Vector2 point=MeshPoint(0);Pointer(EventType.MouseDown,point);Pointer(EventType.MouseDrag,point+new Vector2(10,5));Pointer(EventType.MouseUp,point+new Vector2(10,5));yield return Wait();
+        Require(new Vector2(originalFurniture.x,originalFurniture.z)!=before, "Mouse dragging remains functional inside reconstructed floorplan");
+        Press("기기에 저장"); yield return Wait();
+        string saved = JsonUtility.ToJson(Data);
+        Press("목록"); yield return Wait(); Press(Row(Data.name)); yield return Wait();
+        Require(JsonUtility.ToJson(Data) == saved && Data.planImageBase64 == encoded &&
+            Get<Transform>("world").Find("AI floorplan") != null && !Get<bool>("planAnalyzing"),
+            "AI geometry, scale and furniture reload without another inference");
+        Press("방 치수 수정"); yield return Wait();
+        Require(Get<int>("screen") == 11, "Room edit returns plan projects to plan input");
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 4 && Data.planImageBase64 == encoded, "Back from plan editing returns to placement with image intact");
+        Press("방 치수 수정"); yield return Wait();
+        Press("구성 방법 다시 선택"); yield return Wait();
+        Press("도면 없이 직접 만들기"); yield return Wait();
+        Require(Get<int>("screen") == 2 && Data.roomInput == "manual" && Data.planImageBase64 == encoded,
+            "Switching to manual mode preserves imported image for later reuse");
+        Data.furniture.Clear();
+        Number("너비 (m)",6); Number("깊이 (m)",5); Invoke<object>("Draw"); yield return Wait();
+        Press("가구 등록으로"); yield return Wait();
+        Press("배치 편집으로");yield return Wait();
+        Require(Get<Transform>("world").Find("AI floorplan")==null, "Manual route does not render retained AI geometry");
+        Press("이전");yield return Wait();
+        Require(Get<int>("screen") == 3, "Manual route still reaches furniture catalog");
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 2 && Data.w == 6 && Data.d == 5, "Back from catalog returns to dimensions without clearing them");
+    }
+    static IEnumerator CheckEditorBack()
+    {
+        string saved = JsonUtility.ToJson(Data);
+        Press("방 치수 수정"); yield return Wait();
+        Require(Get<int>("screen") == 2, "Manual project room edit opens dimensions");
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 4 && JsonUtility.ToJson(Data) == saved, "Back from dimension editing keeps all furniture placements");
+        Press("추가"); yield return Wait(); Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 4 && JsonUtility.ToJson(Data) == saved, "Back from adding furniture returns to existing placement");
+        Press("AR로 확인"); yield return Wait();
+        Require(Get<int>("screen") == 6 && Button("이전") != null, "AR preparation has a back button");
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 4 && JsonUtility.ToJson(Data) == saved, "Back from AR preparation preserves project and returns to editor");
+        Invoke<object>("Go", 6); Invoke<object>("Go", 7); Invoke<object>("Go", 8);
+        Invoke<object>("ARChanged"); yield return Wait();
+        Require(Get<int>("screen") == 7, "Missing AR tracking returns to alignment using shared navigation");
+        yield return Escape();
+        Require(Get<int>("screen") == 6 && !Get<RoomARSession>("ar").Live, "Escape after tracking loss releases AR and reaches preparation");
+        yield return Escape();
+        Require(Get<int>("screen") == 4 && JsonUtility.ToJson(Data) == saved, "Escape after AR fallback preserves furniture and returns to editor");
+        Invoke<object>("Go", 6); Invoke<object>("Go", 7); Invoke<object>("Go", 8); Invoke<object>("Go", 9);
+        yield return Escape();
+        Require(Get<int>("screen") == 4, "Completed AR does not return to an ended camera step");
+        float oldX = Data.furniture[0].x;
+        Number("가로 X (m)", oldX + .2f); yield return Wait();
+        string dirtyJson = JsonUtility.ToJson(Data);
+        Press("목록"); yield return Wait();
+        Require(Get<int>("screen") == 12 && JsonUtility.ToJson(Data) == dirtyJson, "Leaving edited placement offers save/discard without erasing data");
+        Press("이전"); yield return Wait();
+        Require(Get<int>("screen") == 4 && Get<bool>("dirty") && JsonUtility.ToJson(Data) == dirtyJson,
+            "Back cancels leave confirmation and retains unsaved furniture change");
+        Number("가로 X (m)", oldX); Press("기기에 저장"); yield return Wait();
+    }
+    static VisualElement Preview => Root.Q("placement-preview");
+    static IEnumerator Escape()
+    {
+        gameView.Focus();
+        yield return Wait(.3f);
+        var keyboard = UnityEngine.InputSystem.Keyboard.current;
+        bool added = keyboard == null;
+        if (added) keyboard = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,
+            new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.Escape));
+        yield return Wait(.15f);
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,
+            new UnityEngine.InputSystem.LowLevel.KeyboardState());
+        yield return Wait(.15f);
+        if (added) UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
+    }
+    static T Invoke<T>(string method, params object[] args) =>
+        (T)typeof(RoomPrototype).GetMethod(method, Fields).Invoke(app, args);
+    static Vector2 MeshPoint(int index)
+    {
+        var modelIndex = Get<List<int>>("modelIndices").IndexOf(index);
+        var filter = Get<List<GameObject>>("models")[modelIndex].GetComponentInChildren<MeshFilter>();
+        var mesh = filter.sharedMesh; var vertices = mesh.vertices; var triangles = mesh.triangles;
+        var camera = Get<Camera>("cam"); var rect = Preview.contentRect;
+        for (int i = 0; i < triangles.Length; i += 63) {
+            var point = filter.transform.TransformPoint((vertices[triangles[i]] + vertices[triangles[i + 1]] + vertices[triangles[i + 2]]) / 3);
+            var vp = camera.WorldToViewportPoint(point);
+            if (vp.z <= 0 || vp.x < .02f || vp.x > .98f || vp.y < .02f || vp.y > .98f) continue;
+            Vector2 panel = Preview.LocalToWorld(new Vector2(rect.x + rect.width * vp.x, rect.y + rect.height * (1 - vp.y)));
+            if (Invoke<int>("PickFurniture", panel) == index) return panel;
+        }
+        throw new Exception("No visible surface point for furniture " + index);
+    }
+    static void Pointer(EventType type, Vector2 position, int button = 0)
+    {
+        var source = new Event { type = type, mousePosition = position, button = button };
+        EventBase e = type == EventType.MouseDown ? PointerDownEvent.GetPooled(source)
+            : type == EventType.MouseUp ? PointerUpEvent.GetPooled(source) : PointerMoveEvent.GetPooled(source);
+        using (e) { e.target = Preview; Preview.SendEvent(e); }
+    }
+    static void Wheel(Vector2 point, float delta)
+    {
+        using var e = WheelEvent.GetPooled(new Event { type = EventType.ScrollWheel, mousePosition = point, delta = new Vector2(0, delta) });
+        e.target = Preview; Preview.SendEvent(e);
+    }
+    static void PressKey(KeyCode key)
+    {
+        using var e = KeyDownEvent.GetPooled('\0', key, EventModifiers.None);
+        e.target = Preview; Preview.SendEvent(e);
+    }
+    static IEnumerator CheckPreviewGestures()
+    {
+        var f = Data.furniture[1]; var camera = Get<Camera>("cam");
+        var dimensions = new Vector3(f.w, f.h, f.d);
+        Press("기기에 저장"); yield return Wait();
+        var point = MeshPoint(1); var old = new Vector2(f.x, f.z);
+        var model = Get<List<GameObject>>("models")[1];
+        var mesh = model.GetComponentInChildren<MeshFilter>().sharedMesh;
+        Pointer(EventType.MouseDown, point); yield return Wait();
+        Require(Get<int>("selected") == 1 && !Get<bool>("dirty"), "Click selects visible furniture without changing saved data");
+        Require(Preview.HasPointerCapture(PointerId.mousePointerId), "Preview captures mouse during drag");
+        Pointer(EventType.MouseDrag, point + new Vector2(18, 12)); yield return Wait();
+        Pointer(EventType.MouseUp, point + new Vector2(18, 12)); yield return Wait();
+        Require(Vector2.Distance(old, new Vector2(f.x, f.z)) > .05f && Get<bool>("dirty"), "3D pointer drag changes furniture position and marks unsaved");
+        Require(model == Get<List<GameObject>>("models")[1] && mesh == model.GetComponentInChildren<MeshFilter>().sharedMesh,
+            "Dragging preserves model and shared mesh instead of rebuilding them");
+        Require(Vector3.Distance(model.transform.localPosition, new Vector3(f.x, 0, f.z)) < .0001f,
+            "Dragged model stays on floor and matches serialized coordinates");
+        Require(Mathf.Abs(Root.Q<FloatField>("가로 X (m)").value - f.x) < .0001f &&
+            Mathf.Abs(Root.Q<FloatField>("세로 Z (m)").value - f.z) < .0001f, "Drag updates numeric position controls");
+        Require(!Preview.HasPointerCapture(PointerId.mousePointerId), "Mouse release ends drag capture");
+        yield return Shot("07-drag-3d");
+
+        Press("평면"); yield return Wait();
+        point = MeshPoint(1); old = new Vector2(f.x, f.z);
+        Pointer(EventType.MouseDown, point); Pointer(EventType.MouseDrag, point + new Vector2(12, -9));
+        Pointer(EventType.MouseUp, point + new Vector2(12, -9)); yield return Wait();
+        Require(f.x > old.x && f.z > old.y, "Plan-view drag maps screen right/up to room X/Z");
+        yield return Shot("08-drag-plan");
+        Press("3D"); yield return Wait();
+
+        Press("기기에 저장"); yield return Wait();
+        string beforeView = JsonUtility.ToJson(Data);
+        float size = camera.orthographicSize;
+        point = MeshPoint(1); Wheel(point, -3); yield return Wait();
+        Require(camera.orthographicSize < size, "Mouse wheel zooms camera in");
+        Wheel(point, 3); yield return Wait();
+        Require(Mathf.Abs(camera.orthographicSize - size) < .0001f, "Opposite mouse wheel restores zoom");
+        Press("+"); yield return Wait();
+        Require(camera.orthographicSize < size, "Zoom in button works");
+        Press("−"); yield return Wait();
+        Require(Mathf.Abs(camera.orthographicSize - size) < .0001f, "Zoom out button works");
+        for (int i = 0; i < 18; i++) Press("+");
+        Require(Get<float>("previewZoom") <= 6, "Zoom has a finite upper limit");
+        Press("전체 보기"); yield return Wait();
+        Require(Get<float>("previewZoom") == 1 && Get<Vector3>("previewPan") == Vector3.zero, "Fit view resets zoom and pan");
+        var blank = Preview.LocalToWorld(new Vector2(12, 12));
+        Require(Invoke<int>("PickFurniture", blank) == -1, "Empty preview area is not a furniture hit");
+        Pointer(EventType.MouseDown, blank); Pointer(EventType.MouseDrag, blank + new Vector2(20, 8));
+        Pointer(EventType.MouseUp, blank + new Vector2(20, 8)); yield return Wait();
+        Require(Get<Vector3>("previewPan").sqrMagnitude > .01f, "Dragging empty space pans camera");
+        Require(JsonUtility.ToJson(Data) == beforeView && !Get<bool>("dirty"), "Zoom and pan do not alter furniture dimensions, positions, or save revision");
+        Press("전체 보기"); yield return Wait();
+
+        point = MeshPoint(1); old = new Vector2(f.x, f.z);
+        Pointer(EventType.MouseDown, point); Pointer(EventType.MouseDrag, point + new Vector2(20, -12)); PressKey(KeyCode.Escape);
+        yield return Wait();
+        Require(Vector2.Distance(old, new Vector2(f.x, f.z)) < .0001f && !Get<bool>("dirty"), "Escape cancels drag and restores prior unsaved state");
+        Require(!Preview.HasPointerCapture(PointerId.mousePointerId), "Escape releases pointer capture");
+
+        float yaw = f.yaw;
+        Press("+15°"); yield return Wait();
+        Require(Mathf.Abs(Mathf.DeltaAngle(yaw + 15, f.yaw)) < .001f, "Quick rotation button turns selected furniture 15 degrees");
+        Root.Q<Slider>("furniture-rotation").value = 120; yield return Wait();
+        Require(Mathf.Abs(Mathf.DeltaAngle(120, f.yaw)) < .001f && Mathf.Abs(Root.Q<FloatField>("회전 (°)").value - f.yaw) < .001f,
+            "Rotation slider synchronizes serialized angle and numeric input");
+        point = MeshPoint(1); yaw = f.yaw;
+        Pointer(EventType.MouseDown, point, 1); Pointer(EventType.MouseDrag, point + new Vector2(24, 0), 1);
+        Pointer(EventType.MouseUp, point + new Vector2(24, 0), 1); yield return Wait();
+        Require(Mathf.Abs(Mathf.DeltaAngle(yaw + 18, f.yaw)) < .001f, "Right mouse drag rotates furniture");
+        yaw = f.yaw; Preview.Focus(); PressKey(KeyCode.Q); yield return Wait();
+        Require(Mathf.Abs(Mathf.DeltaAngle(yaw - 15, f.yaw)) < .001f, "Q keyboard shortcut rotates preview selection");
+        Require(Vector3.Distance(dimensions, new Vector3(f.w, f.h, f.d)) < .0001f, "All direct manipulation preserves product dimensions");
+        Require(Quaternion.Angle(Get<List<GameObject>>("models")[1].transform.localRotation, Quaternion.Euler(0, f.yaw, 0)) < .001f,
+            "Rotation controls update visible mesh transform");
+        yield return Shot("09-rotation");
+        Press("기기에 저장"); yield return Wait();
+        var saved = JsonUtility.FromJson<RoomData>(File.ReadAllText(ownSaves[0]));
+        Require(saved.furniture[1].x == f.x && saved.furniture[1].z == f.z && saved.furniture[1].yaw == f.yaw,
+            "Mouse placement and rotation persist through existing Save button");
+        CheckPickingGap();
+    }
+    static void CheckPickingGap()
+    {
+        // Two triangles with empty space between them: an outer bounding box alone must not select the gap.
+        var go = new GameObject("Picking test temporary"); var mesh = new Mesh();
+        try {
+            go.transform.position = new Vector3(100, 0, 0); go.transform.rotation = Quaternion.Euler(0, 28, 0);
+            go.transform.localScale = new Vector3(2, 1, .7f);
+            mesh.vertices = new[] { new Vector3(-2, -1, 0), new Vector3(-1, -1, 0), new Vector3(-1.5f, 1, 0),
+                new Vector3(1, -1, 0), new Vector3(2, -1, 0), new Vector3(1.5f, 1, 0) };
+            mesh.triangles = new[] { 0, 1, 2, 3, 4, 5 }; mesh.RecalculateBounds();
+            var filter = go.AddComponent<MeshFilter>(); filter.sharedMesh = mesh; go.AddComponent<MeshRenderer>();
+            var direction = go.transform.TransformDirection(Vector3.forward);
+            var hole = new Ray(go.transform.TransformPoint(new Vector3(0, 0, -5)), direction);
+            var hit = new Ray(go.transform.TransformPoint(new Vector3(1.5f, 0, -5)), direction);
+            Require(!PreviewMeshPicking.Intersect(hole, filter, 100, out _), "Picking preserves empty gaps inside furniture bounds");
+            Require(PreviewMeshPicking.Intersect(hit, filter, 100, out float distance) && Mathf.Abs(distance - 3.5f) < .001f,
+                "Triangle picking handles rotated nonuniform scale and world distance");
+            Require(go.GetComponent<Collider>() == null, "Triangle picking requires no collider");
+        } finally { UnityEngine.Object.DestroyImmediate(go); UnityEngine.Object.DestroyImmediate(mesh); }
+    }
+
+    static IEnumerator Shot(string name)
+    {
+        yield return Wait(.8f);
+        // Capture the real Game view without rebuilding UIDocument's runtime panel.
+        // Changing PanelSettings.targetTexture after Start invalidates cached UI references.
+        var path = Path.Combine(output, name + ".png");
+        if (File.Exists(path)) File.Delete(path);
+        ScreenCapture.CaptureScreenshot(path);
+        yield return Wait(1);
+        Require(File.Exists(path) && new FileInfo(path).Length > 1024, "Game view screenshot saved: " + name);
+        var camera = Get<Camera>("cam");
+        if (camera.enabled && camera.targetTexture != null)
+            WritePng(camera.targetTexture, Path.Combine(output, name + "-viewport.png"));
+    }
+    static void WritePng(RenderTexture source, string path)
+    {
+        var previous = RenderTexture.active;
+        var texture = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+        try {
+            RenderTexture.active = source;
+            texture.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0); texture.Apply();
+            var pixels = texture.GetPixels32(); var first = pixels[0];
+            if (!pixels.Any(p => p.r != first.r || p.g != first.g || p.b != first.b))
+                throw new Exception("Rendered image is blank: " + path);
+            File.WriteAllBytes(path, texture.EncodeToPNG());
+        } finally { RenderTexture.active = previous; UnityEngine.Object.Destroy(texture); }
+    }
+    static void Finish(Exception error)
+    {
+        EditorApplication.update -= Tick;
+        Application.logMessageReceived -= OnLog;
+        if (error == null && errors.Count > 0) error = new Exception("Unity emitted runtime errors");
+        foreach (var file in ownSaves) foreach (var suffix in new[] { "", ".tmp", ".bak" })
+            if (File.Exists(file + suffix)) File.Delete(file + suffix);
+        File.WriteAllText(Path.Combine(output, "result.json"), JsonUtility.ToJson(new Result {
+            status = error == null ? "PASS" : "FAIL", unityVersion = Application.unityVersion,
+            utc = DateTime.UtcNow.ToString("O"), assertions = passes.ToArray(), runtimeErrors = errors.ToArray(),
+            error = error?.ToString(), evidence = "Real Unity Editor Play mode, actual UI Toolkit submit/change events, actual Mesh/Renderer objects and render textures. Automated interaction; not physical mouse or device testing."
+        }, true));
+        SessionState.SetInt(Key + "exit", error == null ? 0 : 1);
+        Debug.Log("MESH PLAY CHECK " + (error == null ? "PASS" : "FAIL") + ": " + output + " " + error);
+        steps.Clear(); EditorApplication.isPlaying = false;
+    }
+}

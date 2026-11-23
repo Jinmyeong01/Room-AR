@@ -62,10 +62,11 @@ public static class AppleBuild
         EditorSceneManager.SaveScene(scene, "Assets/Prototype.unity");
         PlayerSettings.companyName = "AR Team";
         PlayerSettings.productName = "Room AR Prototype";
-        PlayerSettings.bundleVersion = "0.3.0";
-        PlayerSettings.iOS.buildNumber = "2";
+        PlayerSettings.bundleVersion = "0.3.1";
+        PlayerSettings.iOS.buildNumber = "3";
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
-        var report = BuildPipeline.BuildPlayer(new[] { "Assets/Prototype.unity" }, "Builds/iOS-0.3.0", BuildTarget.iOS, BuildOptions.Development);
+        var report = BuildPipeline.BuildPlayer(new[] { "Assets/Prototype.unity" }, "Builds/iOS-0.3.1", BuildTarget.iOS, BuildOptions.Development);
         if (report.summary.result != BuildResult.Succeeded) throw new Exception("iOS export failed: " + report.summary.result);
     }
 }
+

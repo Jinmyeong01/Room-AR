@@ -111,3 +111,15 @@ Label { white-space: normal; flex-shrink: 0; }
 .scan-instruction { font-size: 15px; }
 .ar-target { border-width: 2px; border-color: white; background-color: rgba(20,30,24,.24); font-size: 23px; }
 .ar-readout { align-self: flex-start; right: auto; border-radius: 12px; }
+
+/* Direct placement controls, scoped to the design preview. */
+.preview-tools { flex-direction: row; align-items: center; margin: 0 20px 4px; flex-shrink: 0; }
+.preview-tool { min-height: 36px; padding: 6px 7px; margin: 0 3px 0 0; border-radius: 8px; font-size: 13px; }
+.zoom-value { min-width: 34px; font-size: 11px; -unity-text-align: middle-center; margin-right: 3px; }
+.fit-view { flex-grow: 1; }
+.preview-hint { color: var(--muted); font-size: 11px; margin: 0 20px 4px; flex-shrink: 0; }
+.rotation-slider { min-height: 34px; margin-bottom: 8px; }
+.rotation-actions { flex-direction: row; margin-bottom: 16px; }
+.rotation-actions .preview-tool { flex-grow: 1; }
+
+.floorplan-image { height: 200px; min-height: 140px; flex-shrink: 0; background-color: #edf2ee; margin: 8px 0 12px; border-radius: 10px; }
