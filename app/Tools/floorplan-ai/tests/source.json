@@ -1,0 +1,27 @@
+{
+  "id": "high_quality_1506",
+  "dataset_path": "high_quality/1506",
+  "split": "test",
+  "files": {
+    "F1_original.png": {
+      "sha256": "14ca1e2d38b40ed7e164867b0936251ebd825708c3544d658ef42919bc026aa4",
+      "bytes": 268771,
+      "size_wh": [
+        1527,
+        980
+      ]
+    },
+    "F1_scaled.png": {
+      "sha256": "f482d97b98a5a1e8ee1e36770b616984b9bd97f5ba0ea0d5226e70a8fce70c7f",
+      "bytes": 236699,
+      "size_wh": [
+        1418,
+        910
+      ]
+    },
+    "model.svg": {
+      "sha256": "986195712f99553f4e9ee77a8b8c09acf13b895a5b6977dbaffe50b067e1f805",
+      "bytes": 40208
+    }
+  }
+}

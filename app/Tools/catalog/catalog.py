@@ -6,10 +6,8 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import openpyxl
-
-
 def sheet_products(path):
+    import openpyxl
     book = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
         rows = list(book["2_AI_입력용_Input"].values)[1:]
@@ -45,13 +43,34 @@ def team_products(path):
                    group="팀 데이터", source=row["source"]["product_url"])
 
 
+def with_visual_models(products, overlay_path):
+    """Retain team source dimensions while adding exact-product visual resources."""
+    by_id = {p['id']: p for p in products}
+    if len(by_id) != len(products):
+        raise ValueError("Duplicate product ID")
+    fields = ('visualMesh', 'visualMeshSha256', 'visualMeshVersion',
+              'geometryNote', 'sizeNote', 'visualHeightMm')
+    for visual in json.loads(overlay_path.read_text(encoding='utf-8'))['products']:
+        if visual['id'] in by_id:
+            existing = by_id[visual['id']]
+            if existing.get('source') != visual['source']:
+                raise ValueError('Visual model product URL changed: ' + visual['id'])
+            existing.update({key: visual[key] for key in fields})
+        else:
+            existing = dict(visual)
+            products.append(existing)
+            by_id[visual['id']] = existing
+    return products
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("workbook", "database", "examples", "output"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--visual-catalog', type=Path,
+                        default=Path(__file__).resolve().parents[1] / 'visual-meshes/catalog_overlay.json')
     args = parser.parse_args()
     products = [*sheet_products(args.workbook), *team_products(args.database),
                 *json.loads(args.examples.read_text(encoding="utf-8-sig"))]
-    if len({p["id"] for p in products}) != len(products):
-        raise ValueError("Duplicate product ID")
+    products = with_visual_models(products, args.visual_catalog)
     args.output.write_text(json.dumps({"products": products}, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -9,6 +9,7 @@
 /[Rr]ecordings/
 
 .vs/
+.vscode/
 .idea/
 .DS_Store
 
@@ -24,3 +25,7 @@
 *.jks
 *.p12
 *.mobileprovision
+
+# Local Python tooling caches
+__pycache__/
+*.pyc
