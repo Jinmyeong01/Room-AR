@@ -1,0 +1,116 @@
+{
+  "products": [
+    {
+      "source": "https://www.ikea.com/kr/ko/p/bergmund-chair-black-gunnared-medium-grey-s49384313/",
+      "snapshot": {
+        "source": "https://www.ikea.com/kr/ko/p/bergmund-chair-black-gunnared-medium-grey-s49384313/",
+        "name": "BERGMUND 베리문드 의자 - 블랙/군나레드 미디엄그레이",
+        "type": "의자",
+        "option": "그레이, 블랙",
+        "widthMm": 520,
+        "depthMm": 590,
+        "heightMm": 960,
+        "photos": [
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__0859533_pe780957_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__0980953_ph176279_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__0980954_ph176278_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__0932848_pe791640_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__1052950_pe846581_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__1052951_pe846553_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__1052948_pe846552_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/bergmund-chair-black-gunnared-medium-grey__1052949_pe846582_s5.jpg"
+        ],
+        "article": "49384313"
+      },
+      "file": "CHAIR-003.bytes",
+      "sha256": "54f643715583c48025c235928757dcf00ec32a003b94f4a740f5de7ad4b82e4f",
+      "sourceGlbSha256": "c9e051408aa20b9c9706cce9eb54c12d747d34ba01e8f3b120de64986d144f96",
+      "sourceModel": "TRELLIS-image-large",
+      "sourceTriangles": 396020,
+      "triangles": 18000
+    },
+    {
+      "source": "https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/",
+      "snapshot": {
+        "source": "https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/",
+        "name": "LINNMON 린몬 / ADILS 아딜스 테이블 - 화이트 100x60 cm",
+        "type": "책상",
+        "option": "화이트",
+        "widthMm": 1000,
+        "depthMm": 600,
+        "heightMm": 740,
+        "photos": [
+          "https://www.ikea.com/kr/ko/images/products/linnmon-adils-table-white__0737165_pe740925_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/linnmon-adils-table-white__1327991_pe944603_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/linnmon-adils-table-white__1369094_pe958025_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/linnmon-adils-table-white__1369093_pe958026_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/linnmon-adils-table-white__0734654_pe739562_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/linnmon-adils-table-white__0734621_pe739540_s5.jpg"
+        ],
+        "article": "09246408"
+      },
+      "file": "DESK-001.bytes",
+      "sha256": "43df539ec06f989821d936fe6d5456baae82c1410eab617ed5cab90b6face50e",
+      "sourceGlbSha256": "5ee7edb38d7ad18b0e0d229501af334c9fa68203dd4bc4587869a811069907b9",
+      "sourceModel": "TRELLIS-image-large",
+      "sourceTriangles": 368004,
+      "triangles": 18000
+    },
+    {
+      "source": "https://www.ikea.com/kr/ko/p/malm-ottoman-bed-white-90404803/",
+      "snapshot": {
+        "source": "https://www.ikea.com/kr/ko/p/malm-ottoman-bed-white-90404803/",
+        "name": "MALM 말름 오토만침대 - 화이트 150x200 cm",
+        "type": "침대",
+        "option": "화이트",
+        "widthMm": 1660,
+        "depthMm": 2090,
+        "heightMm": 1000,
+        "photos": [
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__0749127_pe745496_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__1154455_pe886061_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__1154392_pe886041_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__0734398_pe739459_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__0738514_pe741472_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__1154454_pe886060_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__0860987_pe676174_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/malm-ottoman-bed-white__0722662_pe733687_s5.jpg"
+        ],
+        "article": "90404803"
+      },
+      "file": "BED-003.bytes",
+      "sha256": "9f744ac611f2f051970f8660eddf4a71d81b75602e5f2536f68c5a3ce865af9c",
+      "sourceGlbSha256": "99daa39dbd411d6be1fa5329f3d9ae119e90aa6f56dc876d2cdf85ba90179f07",
+      "sourceModel": "TRELLIS-image-large",
+      "sourceTriangles": 564112,
+      "triangles": 18000
+    },
+    {
+      "source": "https://www.ikea.com/kr/ko/p/kleppstad-wardrobe-with-3-doors-white-80441759/",
+      "snapshot": {
+        "source": "https://www.ikea.com/kr/ko/p/kleppstad-wardrobe-with-3-doors-white-80441759/",
+        "name": "KLEPPSTAD 클렙스타드 옷장+도어3 - 화이트 117x55x176 cm",
+        "type": "옷장",
+        "option": "화이트",
+        "widthMm": 1170,
+        "depthMm": 550,
+        "heightMm": 1760,
+        "photos": [
+          "https://www.ikea.com/kr/ko/images/products/kleppstad-wardrobe-with-3-doors-white__0753594_pe748782_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/kleppstad-wardrobe-with-3-doors-white__1276202_ph170507_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/kleppstad-wardrobe-with-3-doors-white__0813670_ph165843_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/kleppstad-wardrobe-with-3-doors-white__0824204_pe776026_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/kleppstad-wardrobe-with-3-doors-white__0753595_pe748783_s5.jpg",
+          "https://www.ikea.com/kr/ko/images/products/kleppstad-wardrobe-with-3-doors-white__1414810_pe974913_s5.jpg"
+        ],
+        "article": "80441759"
+      },
+      "file": "WARDROBE-001.bytes",
+      "sha256": "19da7a299b7461a6ff10e6a998adfea2703c4520b478d9925ce8a46c4abb2bca",
+      "sourceGlbSha256": "20eee603b8d4fe4bd756f38ccaa6afff6f07147e2562564c6652cd1ed2fc0dc0",
+      "sourceModel": "TRELLIS-image-large",
+      "sourceTriangles": 648012,
+      "triangles": 18000
+    }
+  ]
+}

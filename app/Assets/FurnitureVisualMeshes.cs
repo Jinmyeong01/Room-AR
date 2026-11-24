@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Security.Cryptography;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,6 +7,22 @@ public static class FurnitureVisualMeshes
 {
     static readonly Dictionary<string, Mesh> cache = new Dictionary<string, Mesh>();
     static readonly Dictionary<string, string> failures = new Dictionary<string, string>();
+
+    public static byte[] ReadSource(CatalogItem product)
+    {
+        byte[] bytes;
+        if (product.visualMesh == "registry") {
+            bytes = RegistryMeshCache.Read(Application.persistentDataPath, product.visualMeshSha256);
+        } else {
+            if (!product.visualMesh.StartsWith("FurnitureMeshes/", StringComparison.Ordinal) || product.visualMesh.Contains(".."))
+                throw new InvalidOperationException("Invalid resource path");
+            var asset = Resources.Load<TextAsset>(product.visualMesh);
+            if (asset == null) throw new InvalidOperationException("Mesh resource missing: " + product.visualMesh);
+            bytes = asset.bytes;
+        }
+        RegistryMeshCache.Verify(bytes, product.visualMeshSha256);
+        return bytes;
+    }
 
     public static bool TryLoad(CatalogItem product, out Mesh mesh, out string error)
     {
@@ -17,16 +32,7 @@ public static class FurnitureVisualMeshes
         if (cache.TryGetValue(key, out mesh) && mesh != null) return true;
         if (failures.TryGetValue(key, out error)) return false;
         try {
-            if (!product.visualMesh.StartsWith("FurnitureMeshes/", StringComparison.Ordinal) || product.visualMesh.Contains(".."))
-                throw new InvalidOperationException("Invalid resource path");
-            var asset = Resources.Load<TextAsset>(product.visualMesh);
-            if (asset == null) throw new InvalidOperationException("Mesh resource missing: " + product.visualMesh);
-            var bytes = asset.bytes;
-            using (var sha = SHA256.Create()) {
-                string actual = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
-                if (!string.Equals(actual, product.visualMeshSha256, StringComparison.Ordinal))
-                    throw new InvalidOperationException("Mesh checksum mismatch: " + product.id);
-            }
+            byte[] bytes = ReadSource(product);
             var raw = VisualMeshBinary.Read(bytes);
             var vertices = new Vector3[raw.VertexCount];
             Vector3 min = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
@@ -45,7 +51,8 @@ public static class FurnitureVisualMeshes
             return true;
         } catch (Exception ex) {
             if (mesh != null) Release(mesh);
-            mesh = null; error = ex.Message; failures[key] = error;
+            mesh = null; error = ex.Message;
+            if (product.visualMesh != "registry") failures[key] = error;
             Debug.LogWarning("Furniture visual mesh unavailable: " + error);
             return false;
         }

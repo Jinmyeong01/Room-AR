@@ -12,16 +12,18 @@ using Unity.XR.CoreUtils;
 using UnityEngine.Android;
 #endif
 
-public sealed class RoomARSession : MonoBehaviour
+public sealed partial class RoomARSession : MonoBehaviour
 {
     public Action Changed;
     public string Status { get; private set; } = "카메라를 켜고 실제 방의 바닥을 인식합니다.";
     public bool Busy { get; private set; }
     public bool Live => rig != null;
-    public bool Tracking => Live && ARSession.state == ARSessionState.SessionTracking && frames > 0 && Time.realtimeSinceStartup - lastFrameAt < 2;
-    public bool HasCorner => cornerAnchor != null;
+    public bool Tracking => IsRehearsal || (Live && ARSession.state == ARSessionState.SessionTracking && frames > 0 && Time.realtimeSinceStartup - lastFrameAt < 2);
+    public bool HasCorner => placement != null;
+    public bool HasSingleAnchor { get; private set; }
+    public string PlacementFeedback { get; private set; }
     public bool Aligned { get; private set; }
-    public bool CanEdit => Aligned && Tracking && cornerAnchor != null && cornerAnchor.trackingState == TrackingState.Tracking;
+    public bool CanEdit => Aligned && Tracking && placement != null && (IsRehearsal || (cornerAnchor != null && cornerAnchor.trackingState == TrackingState.Tracking));
     public Transform Placement => placement;
     public Camera Camera => cameraView;
     public int FloorCount { get; private set; }
@@ -147,9 +149,9 @@ public sealed class RoomARSession : MonoBehaviour
     void Update()
     {
         if (Busy && !Live && Time.realtimeSinceStartup - startedAt > 120) { Fail("AR 준비 시간이 길어지고 있습니다. 연결 상태와 AR 서비스를 확인한 뒤 다시 시도해 주세요."); return; }
-        if (!Live) return;
+        if (!Live || IsRehearsal) return;
         bool now = Tracking;
-        if ((wasTracking && !now) || (Aligned && cornerAnchor != null && cornerAnchor.trackingState != TrackingState.Tracking)) {
+        if ((wasTracking && !now) || ((Aligned || HasSingleAnchor) && (cornerAnchor == null || cornerAnchor.trackingState != TrackingState.Tracking))) {
             ResetAlignment(false);
             Status = "추적이 중단되었습니다. 변경은 유지했습니다. 다시 인식한 뒤 기준점을 지정해 주세요.";
             Changed?.Invoke();
@@ -162,15 +164,7 @@ public sealed class RoomARSession : MonoBehaviour
             if (plane.alignment == PlaneAlignment.Vertical) walls++;
         }
         FloorCount = floors; WallCount = walls;
-        HasTarget = false;
-        if (now && raycasts.Raycast(TargetScreenPoint, hits, TrackableType.PlaneWithinPolygon)) {
-            foreach (var hit in hits) {
-                var plane = planes.GetPlane(hit.trackableId);
-                if (plane != null && plane.alignment == PlaneAlignment.HorizontalUp && plane.trackingState == TrackingState.Tracking) {
-                    target = hit.pose; HasTarget = true; break;
-                }
-            }
-        }
+        HasTarget = FloorHit(TargetScreenPoint, out target);
         if (frames == 0 && Time.realtimeSinceStartup - startedAt > 20) {
             Fail("카메라 영상을 받지 못했습니다. 다른 카메라 앱을 닫고 다시 시도해 주세요.");
         }
@@ -178,42 +172,92 @@ public sealed class RoomARSession : MonoBehaviour
             Fail("카메라 영상이 중단되었습니다. 변경은 유지했습니다. AR을 다시 시작해 주세요.");
         }
     }
-    public async void ChooseCorner()
+    bool FloorHit(Vector2 screenPoint, out Pose floor)
     {
-        if (!Tracking || !HasTarget || Busy) return;
-        Busy = true; int token = generation;
-        Status = "기준 모서리를 고정하고 있습니다."; Changed?.Invoke();
+        floor = default;
+        if (!Tracking || raycasts == null || !raycasts.Raycast(screenPoint, hits, TrackableType.PlaneWithinPolygon)) return false;
+        foreach (var hit in hits) {
+            var plane = planes.GetPlane(hit.trackableId);
+            if (plane == null || plane.alignment != PlaneAlignment.HorizontalUp || plane.trackingState != TrackingState.Tracking) continue;
+            floor = hit.pose;
+            return true;
+        }
+        return false;
+    }
+
+    public void PlaceSingleFurniture(Vector2 screenPoint)
+    {
+        if (Busy || IsRehearsal) return;
+        if (!FloorHit(screenPoint, out var hit)) {
+            PlacementFeedback = "인식된 바닥을 다시 눌러 주세요.";
+            Changed?.Invoke();
+            return;
+        }
+        // Preserve the heading when moving the same piece to another spot.
+        var heading = HasSingleAnchor ? placement.forward : Vector3.ProjectOnPlane(cameraView.transform.forward, Vector3.up);
+        var rotation = heading.sqrMagnitude > .0001f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
+        AddAnchor(new Pose(hit.position, rotation), true);
+    }
+    public void ChooseCorner()
+    {
+        if (!Tracking || !HasTarget || Busy || HasCorner) return;
+        if (IsRehearsal) { SelectRehearsalCorner(); return; }
+        AddAnchor(new Pose(target.position, Quaternion.identity), false);
+    }
+
+    async void AddAnchor(Pose pose, bool single)
+    {
         var owner = anchors;
+        if (owner == null || owner.subsystem == null || !owner.subsystem.running) {
+            Status = "바닥 추적을 준비하고 있습니다. 바닥을 다시 눌러 주세요.";
+            if (single) PlacementFeedback = Status;
+            Changed?.Invoke();
+            return;
+        }
+        Busy = true; int token = generation;
+        Status = single ? "가구 위치를 고정하고 있습니다." : "기준 모서리를 고정하고 있습니다.";
+        if (single) PlacementFeedback = Status;
+        Changed?.Invoke();
         try {
-            var result = await owner.TryAddAnchorAsync(new Pose(target.position, Quaternion.identity));
+            var result = await owner.TryAddAnchorAsync(pose);
             if (token != generation || !Live) {
-                if (result.status.IsSuccess() && result.value != null && owner != null) owner.TryRemoveAnchor(result.value);
+                if (result.status.IsSuccess() && result.value != null && owner != null && owner.subsystem != null) owner.TryRemoveAnchor(result.value);
                 return;
             }
             if (!result.status.IsSuccess() || result.value == null || !Tracking) {
                 if (result.value != null) owner.TryRemoveAnchor(result.value);
-                Busy = false; Status = "기준점 고정에 실패했습니다. 바닥을 다시 비추고 시도해 주세요."; Changed?.Invoke(); return;
+                Busy = false; Status = "기준점 고정에 실패했습니다. 바닥을 다시 비추고 시도해 주세요.";
+                if (single) PlacementFeedback = Status;
+                Changed?.Invoke(); return;
             }
+            ReleasePlacement();
             cornerAnchor = result.value;
-            var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            marker.name = "Corner Marker"; marker.transform.SetParent(cornerAnchor.transform, false);
-            marker.transform.localScale = Vector3.one * .045f;
-            marker.GetComponent<Renderer>().sharedMaterial = Resources.Load<Material>("ARGuideMaterial");
-            Destroy(marker.GetComponent<Collider>());
-            placement = new GameObject("Shared Room Alignment").transform;
+            HasSingleAnchor = single;
+            placement = new GameObject(single ? "Selected Furniture Anchor" : "Shared Room Alignment").transform;
             placement.SetParent(cornerAnchor.transform, false);
-            Busy = false;
-            Status = "같은 바닥에서 방의 깊이 방향 벽을 따라 30cm 이상 떨어진 점을 비춰 주세요.";
+            if (!single) {
+                var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                marker.name = "Corner Marker"; marker.transform.SetParent(cornerAnchor.transform, false);
+                marker.transform.localScale = Vector3.one * .045f;
+                marker.GetComponent<Renderer>().sharedMaterial = Resources.Load<Material>("ARGuideMaterial");
+                Destroy(marker.GetComponent<Collider>());
+            }
+            Busy = false; PlacementFeedback = null;
+            Status = single ? "가구를 바닥에 놓았습니다." : "같은 바닥에서 방의 깊이 방향 벽을 따라 30cm 이상 떨어진 점을 비춰 주세요.";
             Changed?.Invoke();
         } catch (Exception e) {
             Debug.LogException(e);
-            if (token == generation) { Busy = false; Status = "기준점을 만들지 못했습니다. 다시 시도해 주세요."; Changed?.Invoke(); }
+            if (token == generation) {
+                Busy = false; Status = "기준점을 만들지 못했습니다. 다시 시도해 주세요.";
+                if (single) PlacementFeedback = Status;
+                Changed?.Invoke();
+            }
         }
     }
     public void ChooseDirection()
     {
-        if (!HasCorner || !Tracking || !HasTarget || Busy) return;
-        if (!TryAlignment(cornerAnchor.transform.position, target.position, out var rotation)) {
+        if (!HasCorner || Aligned || !Tracking || !HasTarget || Busy) return;
+        if (!TryAlignment(placement.position, target.position, out var rotation)) {
             Status = "같은 바닥 높이에서 모서리와 30cm 이상 떨어진 점을 선택해 주세요."; Changed?.Invoke(); return;
         }
         placement.rotation = rotation; placement.localScale = Vector3.one;
@@ -238,18 +282,27 @@ public sealed class RoomARSession : MonoBehaviour
     public void ResetAlignment(bool notify = true)
     {
         // Invalidate an in-flight anchor result too.
-        generation++; Busy = false; Aligned = false;
-        if (placement != null) {
-            foreach (Transform child in placement) if (child.name == "Room") { child.SetParent(null, false); break; }
-        }
-        if (cornerAnchor != null && anchors != null) anchors.TryRemoveAnchor(cornerAnchor);
-        cornerAnchor = null; placement = null; outline = null;
+        generation++; Busy = false; Aligned = false; PlacementFeedback = null;
+        ReleasePlacement();
+        if (IsRehearsal) SetRehearsalPoint(Vector3.zero);
         Status = "기준 모서리부터 다시 맞춰 주세요.";
         if (notify) Changed?.Invoke();
+    }
+    void ReleasePlacement()
+    {
+        if (placement != null) {
+            var world = placement.Find("Room");
+            if (world != null) world.SetParent(null, false);
+            Destroy(placement.gameObject);
+        }
+        if (cornerAnchor != null && anchors != null && anchors.subsystem != null)
+            anchors.TryRemoveAnchor(cornerAnchor);
+        cornerAnchor = null; placement = null; outline = null; HasSingleAnchor = false;
     }
     public void End()
     {
         generation++; StopAllCoroutines(); ResetAlignment(false);
+        IsRehearsal = false; rehearsalMarker = null; FloorCount = WallCount = 0;
         if (cameraManager != null) cameraManager.frameReceived -= OnCameraFrame;
         if (sessionObject != null) { sessionObject.SetActive(false); Destroy(sessionObject); }
         if (rig != null) { rig.SetActive(false); Destroy(rig); }
@@ -262,7 +315,7 @@ public sealed class RoomARSession : MonoBehaviour
     void Fail(string text) { End(); Status = text; Changed?.Invoke(); }
     void OnApplicationPause(bool paused)
     {
-        if (!Live) return;
+        if (!Live || IsRehearsal) return;
         if (paused) { ResetAlignment(false); session.enabled = false; Status = "앱으로 돌아오면 방을 다시 인식해 주세요."; Changed?.Invoke(); }
         else {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -270,6 +323,8 @@ public sealed class RoomARSession : MonoBehaviour
 #elif UNITY_IOS && !UNITY_EDITOR
             if (!Application.HasUserAuthorization(UserAuthorization.WebCam)) { PermissionDenied = true; Fail("카메라 권한이 해제되었습니다. 앱 설정에서 다시 허용해 주세요."); return; }
 #endif
+            startedAt = lastFrameAt = Time.realtimeSinceStartup;
+            frames = 0;
             session.enabled = true; Status = "방을 다시 인식한 뒤 기준점을 맞춰 주세요."; Changed?.Invoke();
         }
     }

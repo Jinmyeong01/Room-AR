@@ -21,6 +21,7 @@ public static class MeshIntegrationTests
         Check(items.Select(x=>x.GetProperty("id").GetString()).Distinct().Count()==24,"unique IDs");
         Check(items.Count(x=>x.GetProperty("group").GetString()=="Type A")==4,"Type A retained");
         Check(items.Count(x=>x.GetProperty("group").GetString()=="Type B")==4,"Type B retained");
+        var trellisIds = new HashSet<string>{"CHAIR-003","DESK-001","BED-003","WARDROBE-001"};
         var keys=new HashSet<string>();int meshCount=0;byte[] sample=null;
         foreach(var item in items) {
             string id=item.GetProperty("id").GetString();
@@ -33,7 +34,17 @@ public static class MeshIntegrationTests
             var bytes=File.ReadAllBytes(Path.Combine(app,"Assets/Resources",resource.GetString()+".bytes"));sample=bytes;
             using var sha=SHA256.Create();Check(Convert.ToHexString(sha.ComputeHash(bytes)).ToLowerInvariant()==item.GetProperty("visualMeshSha256").GetString(),"asset hash "+id);
             var mesh=VisualMeshBinary.Read(bytes);
-            Check(mesh.Indices.Length/3==(id.StartsWith("WARDROBE")?40000:20000),"triangle budget "+id);
+            bool trellis = trellisIds.Contains(id);
+            int expectedFaces = trellis ? 18000 : id.StartsWith("WARDROBE") ? 40000 : 20000;
+            Check(mesh.Indices.Length/3==expectedFaces,"triangle budget "+id);
+            if (trellis) {
+                Check(item.GetProperty("visualMeshVersion").GetString()=="2026-11-23-trellis-v1","generation version "+id);
+                foreach (var pair in new[]{(0,"widthMm"), (1,"heightMm"), (2,"depthMm")}) {
+                    var axis=mesh.Coordinates.Where((_,i)=>i%3==pair.Item1).ToArray();
+                    float expected=item.GetProperty(pair.Item2).GetInt32()*.001f;
+                    Check(Math.Abs(axis.Max()-axis.Min()-expected)<.0001f,"original published scale "+id+" "+pair.Item2);
+                }
+            }
             Check(mesh.Indices.All(i=>i>=0&&i<mesh.VertexCount),"index range "+id);
             Check(item.GetProperty("widthMm").GetInt32()>0&&item.GetProperty("depthMm").GetInt32()>0&&item.GetProperty("heightMm").GetInt32()>0,"positive units "+id);
         }
@@ -49,6 +60,22 @@ public static class MeshIntegrationTests
         corrupt=(byte[])sample.Clone();Array.Copy(BitConverter.GetBytes(uint.MaxValue),0,corrupt,4,4);Reject(corrupt,"allocation overflow");
         corrupt=(byte[])sample.Clone();Array.Copy(BitConverter.GetBytes(float.NaN),0,corrupt,12,4);Reject(corrupt,"NaN vertex");
         corrupt=(byte[])sample.Clone();Array.Copy(BitConverter.GetBytes(uint.MaxValue),0,corrupt,corrupt.Length-4,4);Reject(corrupt,"index overflow");
+        // Use the actual cached bytes after a restart and exercise a repair following a damaged download.
+        string cacheRoot=Path.Combine(Path.GetTempPath(),"room-ar-cache-"+Guid.NewGuid().ToString("N"));
+        string hash=Convert.ToHexString(SHA256.HashData(sample)).ToLowerInvariant();
+        try {
+            Check(!RegistryMeshCache.Contains(cacheRoot,hash),"unregistered cache entry is missing");
+            RegistryMeshCache.Store(cacheRoot,hash,sample);
+            Check(RegistryMeshCache.Contains(cacheRoot,hash),"saved mesh survives reload");
+            Check(RegistryMeshCache.Read(cacheRoot,hash).SequenceEqual(sample),"cached content is pinned by digest");
+            File.WriteAllBytes(Path.Combine(cacheRoot,"registry-meshes",hash+".rmv"),new byte[]{0,0});
+            Check(!RegistryMeshCache.Contains(cacheRoot,hash),"bad cache detected");
+            RegistryMeshCache.Store(cacheRoot,hash,sample);
+            Check(RegistryMeshCache.Contains(cacheRoot,hash),"damaged file replaced on next lookup");
+            Check(!RegistryMeshCache.ValidHash("../bad"),"cache key cannot introduce a file path");
+            try { RegistryMeshCache.Store(cacheRoot,new string('0',64),sample); throw new Exception("bad digest accepted"); }
+            catch (InvalidDataException) { checks++; }
+        } finally { if (Directory.Exists(cacheRoot)) Directory.Delete(cacheRoot,true); }
         Console.WriteLine("PASS: "+checks+" checks; 14 binary meshes, product identity, original datasets, invalid input handling.");return 0;
     }
 }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room-AR · 판매자 등록</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#182d28;font:16px/1.55 system-ui,sans-serif}header{background:#123e35;color:white;padding:18px max(5vw,24px);display:flex;gap:24px;align-items:center}header strong{font-size:22px}main{max-width:1000px;margin:auto;padding:26px 20px 65px}h1{font-size:clamp(25px,4vw,38px);margin:0 0 12px}h2{font-size:20px;margin:0 0 12px}section,details{border:1px solid #cbd6ce;background:white;padding:20px;border-radius:12px;margin:14px 0}label{display:block;font-weight:600;font-size:14px}input,textarea,select{width:100%;padding:10px 12px;border:1px solid #acbbb3;border-radius:6px;color:inherit;min-height:42px;font:inherit;background:#fff}input[readonly]{background:#f6f7f5}button{cursor:pointer;font:inherit;color:#fff;background:#175c49;border:0;border-radius:7px;padding:9px 15px;margin:6px 4px 0 0}button.alt{background:#e8eee9;color:#204738}button:disabled{opacity:.45;cursor:default}.row{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.row label{flex:1;min-width:120px}.form{display:grid;gap:12px}.note{font-size:14px;color:#4c635a}.photos{display:flex;overflow:auto;gap:8px}.photos img{height:96px;max-width:150px;object-fit:contain}.err{color:#ad271a}#msg{position:sticky;bottom:0;display:block;background:#ecf3ec;border:1px solid #bdd4c4;padding:11px 16px;border-radius:8px;margin-top:12px}#msg:empty{display:none}canvas[hidden]{display:none}canvas{display:block;width:100%;max-width:520px;background:#f0f4ef;touch-action:none;border-radius:8px}fieldset{border:0;margin:0;padding:0}fieldset:disabled{opacity:.7}summary{cursor:pointer;font-weight:650}li{overflow-wrap:anywhere}
+</style>
+<header><strong>Room-AR</strong><span>판매자용 등록 데모</span><a href="/buyer" style="margin-left:auto;color:white">구매자 화면</a></header><main><h1>가구 등록</h1>
+<label>판매자 키<input id="token" type="password" autocomplete="off" placeholder="실행 터미널에 표시된 키"></label>
+<section><h2>상품과 옵션</h2><fieldset class="form" id="fields">
+<label>상품 링크<input id="source" type="url" placeholder="https://…"></label>
+<div><button id="inspect">상품 정보 가져오기</button><button class="alt" id="example">책상 예시 링크</button></div>
+<div class="row"><label>상품명<input id="name"></label><label>종류<select id="type"><option>의자</option><option>책상</option><option>침대</option><option>옷장</option></select></label><label>등록할 옵션<input id="option"></label></div>
+<div class="row"><label>폭 (mm)<input id="widthMm" type="number" min="1"></label><label>깊이 (mm)<input id="depthMm" type="number" min="1"></label><label>높이 (mm)<input id="heightMm" type="number" min="1"></label></div>
+<label>모델 표시 높이 (mm, 프레임 단독 높이와 다를 때)<input id="visualHeightMm" type="number" min="1"></label>
+<label>이 옵션의 사진 주소 · 한 줄에 하나<textarea id="photos" rows="2"></textarea></label><div class="photos" id="gallery"></div>
+<button id="save">확인한 옵션으로 초안 저장</button></fieldset>
+<button class="alt" id="reset">새 상품 등록</button></section>
+<section><h2>3D 모델 검토와 공개</h2><p id="draftInfo" class="note">상품 초안을 먼저 저장해 주세요.</p>
+<div><button class="alt" id="sample" disabled>이 상품의 실험 모델 불러오기</button></div>
+<label>제작한 경량 모델 업로드 (.bytes, RMV1)<input id="mesh" type="file" accept=".bytes,.rmv" disabled></label>
+<canvas id="preview" width="520" height="340" hidden aria-label="검토할 모델, 좌우로 드래그하여 회전"></canvas>
+<button id="approve" disabled>검토 완료 · 구매자에게 공개</button></section>
+<details><summary>등록 초안과 구매자 요청</summary><button class="alt" id="refresh">목록 새로고침</button><ul id="drafts"></ul><h2>등록 요청</h2><ul id="requests"></ul></details>
+<output role="status" id="msg"></output></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), fields=['source','name','type','option','widthMm','depthMm','heightMm','visualHeightMm'];
+let draftId='', hash='', geometry=null, yaw=.5, active=false;
+function status(s,error=false){$('msg').textContent=s;$('msg').classList.toggle('err',error)}
+function action(id,fn){$(id).addEventListener('click',()=>run(fn))}
+async function run(fn){if(active)return;active=true;try{await fn()}catch(e){status(e.message,true)}finally{active=false}}
+async function api(path,method='GET',payload){const headers={Authorization:'Bearer '+$('token').value.trim()};let body;
+ if(payload instanceof Blob){body=payload;headers['Content-Type']='application/octet-stream'}
+ else if(payload!==undefined){body=JSON.stringify(payload);headers['Content-Type']='application/json'}
+ const r=await fetch('/api/seller/'+path,{method,headers,body});
+ if(!r.ok){let e=await r.json().catch(()=>({}));throw Error(e.error||'요청 실패 '+r.status)}
+ return r.headers.get('content-type').includes('json')?r.json():r.arrayBuffer()}
+function setForm(v){for(const k of fields)$(k).value=v[k]??(k==='type'?'의자':'');$('photos').value=(v.photos||[]).join('\n');pictures()}
+function pictures(){const g=$('gallery');g.replaceChildren();for(const src of $('photos').value.split(/\s+/).filter(x=>x.startsWith('https://')).slice(0,8)){const img=new Image();img.src=src;img.referrerPolicy='no-referrer';img.loading='lazy';img.alt='상품 사진';g.append(img)}}
+function selectDraft(id){draftId=id;hash='';geometry=null;$('fields').disabled=!!id;$('mesh').disabled=$('sample').disabled=!id;$('preview').hidden=true;$('approve').disabled=true;$('draftInfo').textContent=id?'초안 '+id+' · 이 옵션의 모델을 확인해 주세요.':'상품 초안을 먼저 저장해 주세요.'}
+action('example',async()=>{setForm({source:'https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/'});status('상품 정보 가져오기를 눌러 주세요.')});
+action('inspect',async()=>{const source=$('source').value.trim();setForm({source});status('상품을 확인하고 있습니다…');const p=await api('inspect','POST',{url:source});setForm(p);status(p.dataSource+'에서 읽었습니다. 옵션과 치수를 확인해 주세요.')});
+$('source').addEventListener('change',()=>setForm({source:$('source').value.trim()}));$('photos').addEventListener('change',pictures);
+action('save',async()=>{let p=Object.fromEntries(fields.map(k=>[k,$(k).value.trim()]));for(const k of fields.slice(4))p[k]=Number(p[k]);p.photos=$('photos').value.split(/\s+/).filter(Boolean);
+ const d=await api('drafts','POST',p);selectDraft(d.id);status('초안을 저장했습니다.')});
+action('reset',async()=>{selectDraft('');setForm({});$('mesh').value='';status('')});
+async function review(sha){hash='';$('approve').disabled=true;const buf=await api('drafts/'+draftId+'/mesh');if(new DataView(buf).getUint32(0,true)!==0x31564d52)throw Error('메시 형식을 확인해 주세요.');
+ const v=new DataView(buf),n=v.getUint32(4,true),f=v.getUint32(8,true);if(buf.byteLength!==12+12*n+12*f)throw Error('메시 크기 오류');
+ geometry={pos:new Float32Array(buf,12,n*3),idx:new Uint32Array(buf,12+n*12,f*3)};hash=sha;$('preview').hidden=false;draw();$('approve').disabled=false;status('표면과 방향을 확인한 후 공개해 주세요. 모델을 드래그하면 회전합니다.')}
+function draw(){if(!geometry)return;const c=$('preview'),ctx=c.getContext('2d'),p=geometry.pos,faces=geometry.idx;
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<p.length;i++){let k=i%3;lo[k]=Math.min(lo[k],p[i]);hi[k]=Math.max(hi[k],p[i])}
+ let scale=250/Math.max(...hi.map((v,k)=>v-lo[k])),sin=Math.sin(yaw),cos=Math.cos(yaw),q=[];
+ for(let i=0;i<p.length;i+=3){let x=p[i]-(hi[0]+lo[0])/2,y=p[i+1]-(hi[1]+lo[1])/2,z=p[i+2]-(hi[2]+lo[2])/2,d=z*cos+x*sin;q.push([260+(x*cos-z*sin)*scale,170+(-y*.94+d*.34)*scale,d*.94+y*.34])}
+ let tri=[];for(let i=0;i<faces.length;i+=3){let a=q[faces[i]],b=q[faces[i+1]],d=q[faces[i+2]];tri.push([a,b,d,a[2]+b[2]+d[2]])}
+ tri.sort((a,b)=>a[3]-b[3]);ctx.clearRect(0,0,c.width,c.height);for(const [a,b,d] of tri){let ux=b[0]-a[0],uy=b[1]-a[1],uz=(b[2]-a[2])*scale,vx=d[0]-a[0],vy=d[1]-a[1],vz=(d[2]-a[2])*scale,nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx, shade=Math.round(55+100*Math.abs((nx*.3-ny*.6+nz*.7)/(Math.hypot(nx,ny,nz)||1)));ctx.fillStyle='rgb('+shade+','+(shade+30)+','+(shade+19)+')';ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(d[0],d[1]);ctx.fill()}}
+let last=null;$('preview').onpointerdown=e=>{last=e.clientX;e.target.setPointerCapture(e.pointerId)};$('preview').onpointermove=e=>{if(last===null)return;yaw+=(e.clientX-last)/100;last=e.clientX;draw()};$('preview').onpointerup=$('preview').onpointercancel=()=>last=null;
+action('sample',async()=>{const d=await api('demo-mesh/'+draftId,'POST',{});await review(d.visualMeshSha256)});
+$('mesh').onchange=()=>run(async()=>{const file=$('mesh').files[0];if(file){const d=await api('drafts/'+draftId+'/mesh','PUT',file);await review(d.visualMeshSha256)}});
+action('approve',async()=>{await api('drafts/'+draftId+'/approve','POST',{visualMeshSha256:hash});$('approve').disabled=$('mesh').disabled=$('sample').disabled=true;status('공개했습니다. 구매자는 같은 상품 링크로 모델을 배치할 수 있습니다.')});
+action('refresh',async()=>{const a=await api('drafts'),b=await api('requests');$('drafts').replaceChildren();$('requests').replaceChildren();for(const d of a.drafts){const li=document.createElement('li');li.textContent=d.name+' · '+d.option+' · '+d.state+' ';if(d.state==='draft'){const button=document.createElement('button');button.textContent='열기';button.onclick=()=>run(async()=>{selectDraft(d.id);setForm(d);if(d.visualMeshSha256)await review(d.visualMeshSha256)});li.append(button)}$('drafts').append(li)}for(const r of b.requests){const li=document.createElement('li');li.textContent=r.count+'건 · '+r.source;$('requests').append(li)}status('목록을 갱신했습니다.')});
+</script></html>

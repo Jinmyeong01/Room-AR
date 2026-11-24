@@ -43,6 +43,9 @@ def run(source):
     overlay=[p for p in catalog['products'] if p.get('visualMesh')]
     (app/'Tools/visual-meshes/catalog_overlay.json').write_text(json.dumps({'products':overlay},ensure_ascii=False,indent=2)+'\n')
     (app/'Tools/visual-meshes/import_manifest.json').write_text(json.dumps({'source_run':'2026-11-16 missing-parts and simplification experiment','format':'RMV1 little-endian; Unity metres/Y-up; pivot normalized at runtime','manual_geometry':False,'human_candidate_selection':True,'entries':audit},ensure_ascii=False,indent=2)+'\n')
+    # Reapply the reviewed 11/23 replacements after restoring the 11/16 baseline.
+    from sync_seller_demos import synchronize
+    synchronize()
     print('Imported',len(rows),'visual meshes;',len(catalog['products']),'catalog products')
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path,required=True);run(parser.parse_args().source.resolve())

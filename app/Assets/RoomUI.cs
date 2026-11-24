@@ -261,7 +261,7 @@ public partial class RoomPrototype
                 Number("너비 (m)", f.w, v => f.w = Mathf.Clamp(v, .1f, 10));
                 Number("깊이 (m)", f.d, v => f.d = Mathf.Clamp(v, .1f, 10));
                 Number("높이 (m)", f.h, v => f.h = Mathf.Clamp(v, .1f, 5));
-                var product = Product(f.catalogId);
+                var product = PlacedProduct(f);
                 Label(body, product != null && product.HasVisualMesh ? "AI 경량 메시 · 크기를 바꾸면 형상도 함께 확대·축소됩니다." : "부위 형상은 유형 기본값을 사용합니다.", "meta");
                 if (product != null) {
                     if (!string.IsNullOrEmpty(product.sizeNote)) Label(body, product.sizeNote, "note");
@@ -355,6 +355,9 @@ public partial class RoomPrototype
     void OnDestroy()
     {
         DisposeBackNavigation();
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+        phoneClosed = true; StopRelay();
+#endif
         EndPreviewGesture(); CancelPlanAnalysis(); ReleasePlanAssets(); ReleaseAnalyzedPlanAssets();
         FurnitureVisualMeshes.ClearCache();
         if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
