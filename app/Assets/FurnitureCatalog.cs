@@ -7,12 +7,17 @@ using UnityEngine.UIElements;
 [Serializable] public class CatalogItem {
     public string id, name, type, group, componentNote, source, image;
     public string visualMesh, visualMeshSha256, visualMeshVersion, geometryNote, sizeNote;
+    public string option, meshUrl;
     public int visualHeightMm;
     public int widthMm, depthMm, heightMm, seatMm, seatWidthMm, seatDepthMm, topMm, legMm, drawerWidthMm, drawerDepthMm, drawerHeightMm;
     public bool HasVisualMesh => !string.IsNullOrEmpty(visualMesh);
     public int PlacementHeightMm => visualHeightMm > 0 ? visualHeightMm : heightMm;
     public FurnitureData Place() => new FurnitureData {
-        catalogId=id, name=name, type=type, w=widthMm*.001f, d=depthMm*.001f, h=PlacementHeightMm*.001f
+        catalogId=id, registeredMeshSha256=visualMesh == "registry" ? visualMeshSha256 : null,
+        registeredWidthMm=visualMesh == "registry" ? widthMm : 0,
+        registeredDepthMm=visualMesh == "registry" ? depthMm : 0,
+        registeredHeightMm=visualMesh == "registry" ? PlacementHeightMm : 0,
+        name=visualMesh == "registry" && !string.IsNullOrEmpty(option) ? name + " · " + option : name, type=type, w=widthMm*.001f, d=depthMm*.001f, h=PlacementHeightMm*.001f
     };
 }
 
@@ -21,6 +26,13 @@ public partial class RoomPrototype {
         Resources.Load<TextAsset>("FurnitureCatalog").text).products;
     static CatalogItem[] catalog;
     internal static CatalogItem Product(string id) => string.IsNullOrEmpty(id) ? null : Array.Find(Products, x=>x.id==id);
+    internal static CatalogItem PlacedProduct(FurnitureData f)
+    {
+        if (string.IsNullOrEmpty(f.registeredMeshSha256)) return Product(f.catalogId);
+        return new CatalogItem { id = f.catalogId, name = f.name, type = f.type,
+            widthMm = f.registeredWidthMm, depthMm = f.registeredDepthMm, heightMm = f.registeredHeightMm,
+            visualMesh = "registry", visualMeshSha256 = f.registeredMeshSha256 };
+    }
     bool showCatalog = true;
     bool visualOnly = true;
     string catalogType = "의자";
@@ -43,7 +55,9 @@ public partial class RoomPrototype {
         data.furniture.Add(furniture); selected = data.furniture.Count - 1; dirty = true; Go(4);
     }
     void ProductLinkUI() {
+        AddRegistrySettings(body);
         Label(body, "상품 링크로 찾기", "section-title");
+        if (!string.IsNullOrEmpty(RoomRegistrySettings.BaseUrl)) { RegistryLinkUI(); return; }
         var input = new TextField { value = productLink, name = "product-link-input" };
         input.AddToClassList("input"); body.Add(input);
         VisualElement resultBox = null;

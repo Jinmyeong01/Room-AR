@@ -1,0 +1,48 @@
+package kr.roomar.camera;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.Arrays;
+
+public final class CompanionCheck {
+    private static final String TOKEN="0123456789ABCDEFGHIJKLMNOPQRSTUV";
+    private static void require(boolean ok,String name) { if(!ok)throw new AssertionError(name);System.out.println("PASS "+name); }
+    private static byte[] get(URL url)throws IOException {
+        HttpURLConnection c=(HttpURLConnection)url.openConnection(Proxy.NO_PROXY);
+        try(InputStream in=c.getInputStream()){return SessionData.read(in,SessionData.MAX_MESH);}
+        finally{c.disconnect();}
+    }
+    public static void main(String[] args)throws Exception {
+        byte[] mesh=Files.readAllBytes(Paths.get(args[0])),page=Files.readAllBytes(Paths.get(args[1]));
+        byte[] meta="{\"name\":\"Desk\",\"widthMm\":1000,\"depthMm\":600,\"heightMm\":740}".getBytes(StandardCharsets.UTF_8);
+        HttpServer mac=HttpServer.create(new InetSocketAddress(args[2],0),0);
+        String prefix="/ar/"+TOKEN+"/";
+        mac.createContext(prefix,req->{
+            String path=req.getRequestURI().getPath();
+            byte[] b=path.equals(prefix+"details.json")?meta:path.equals(prefix+"mesh.rmv")?mesh:new byte[0];
+            req.sendResponseHeaders(b.length>0?200:404,b.length);
+            try(OutputStream out=req.getResponseBody()){out.write(b);}
+        });
+        mac.start();
+        try{
+            String base="http://"+args[2]+":"+mac.getAddress().getPort()+prefix;
+            for(String u:new String[]{base.replace(args[2],"example.org"),base.replace(args[2],"127.0.0.1"),base+"arbitrary",base+"?extra=true"}) {
+                boolean rejected=false;try{SessionData.base(u);}catch(IOException expected){ rejected=true;}
+                require(rejected,"reject invalid host/path");
+            }
+            SessionData data=SessionData.load(base);
+            require(Arrays.equals(mesh,data.mesh),"LAN selected mesh fetched without modification");
+            try(LoopbackPage local=new LoopbackPage(data,page)){
+                URL url=new URL(local.url());
+                require(url.getHost().equals("127.0.0.1")&&Arrays.equals(page,get(url)),"WebXR page from trusted bundled asset on loopback");
+                require(Arrays.equals(get(new URL(url,"mesh.rmv")),mesh),"local selected model matches source");
+                require(new String(get(new URL(url,"details.json")),StandardCharsets.UTF_8).contains("1000"),"physical dimensions served");
+                boolean rejected=false;try{get(new URL(url,"../../other/mesh.rmv"));}catch(FileNotFoundException expected){rejected=true;}
+                require(rejected,"other session URL rejected");
+            }
+        }finally{mac.stop(0);}
+    }
+}

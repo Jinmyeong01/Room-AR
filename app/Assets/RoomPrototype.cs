@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-[Serializable] public class FurnitureData { public string catalogId; public string id=Guid.NewGuid().ToString(), name="책상", type="책상"; public float w=1.2f,d=.6f,h=.75f,x=1,z=1,yaw; public bool removed; }
+[Serializable] public class FurnitureData { public string catalogId, registeredMeshSha256; public int registeredWidthMm, registeredDepthMm, registeredHeightMm; public string id=Guid.NewGuid().ToString(), name="책상", type="책상"; public float w=1.2f,d=.6f,h=.75f,x=1,z=1,yaw; public bool removed; }
 [Serializable] public class RoomData { public int schemaVersion=1,layoutRevision=1,arRevision; public string projectId=Guid.NewGuid().ToString(),name="내 방",roomInput="manual",planImageBase64="",planImageName="",selectedPlanRoom=""; public float w=4,d=3,h=2.4f; public bool planScaleConfirmed; public AnalyzedFloorplan floorplan; public List<FurnitureData> furniture=new(); }
 public partial class RoomPrototype:MonoBehaviour {
  RoomData data=new(); VisualElement root,body; Label status; Transform world; Camera cam; int screen=1,selected; bool dirty,top; string message="치수를 입력해 방을 만들어 보세요."; readonly List<GameObject> models=new();
@@ -36,19 +36,23 @@ public partial class RoomPrototype:MonoBehaviour {
   if(world==null)return;
   foreach(Transform child in world) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
   models.Clear(); modelIndices.Clear();
-  bool showAR=screen==8&&ARCanEdit;
+  bool singleAR=ShowingSingleFurniture && ar.HasSingleAnchor;
+  bool showAR=singleAR || screen==8 && ARCanEdit;
   world.SetParent(showAR?ar.Placement:null,false);
   world.localPosition=Vector3.zero;world.localRotation=Quaternion.identity;world.localScale=Vector3.one;
   world.gameObject.SetActive(showAR||preview!=null);cam.enabled=preview!=null&&!ARLive;
+  if(ARLive && !showAR)return;
   furnitureMaterial ??= Resources.Load<Material>("FurnitureMaterial");
   if(!showAR){if(HasAnalyzedPlan)BuildAnalyzedPlan();else{Cube(world,new Vector3(data.w/2,-.06f,data.d/2),new Vector3(data.w,.1f,data.d),new Color(.78f,.76f,.70f));AddPlanSurface();}}
   for(int index=0;index<data.furniture.Count;index++) {
    var f=data.furniture[index];
-   if(f.removed)continue;
+   if(f.removed || singleAR && index!=selected)continue;
    var g=new GameObject(f.name);g.transform.SetParent(world,false);
-   g.transform.localPosition=new Vector3(f.x,0,f.z);g.transform.localRotation=Quaternion.Euler(0,f.yaw,0);models.Add(g);modelIndices.Add(index);
+   g.transform.localPosition=singleAR?Vector3.zero:new Vector3(f.x,0,f.z);
+   g.transform.localRotation=Quaternion.Euler(0,singleAR?singleFurnitureYaw:f.yaw,0);
+   models.Add(g);modelIndices.Add(index);
    var col=f==data.furniture[Mathf.Clamp(selected,0,data.furniture.Count-1)]?new Color(.66f,.49f,.30f):new Color(.55f,.57f,.53f);
-   var product=Product(f.catalogId);
+   var product=PlacedProduct(f);
    if(FurnitureVisualMeshes.TryAttach(g.transform,f,product,furnitureMaterial,col,out var error))continue;
    if(product!=null&&product.HasVisualMesh)message=f.name+": 3D 모델을 불러오지 못해 기본 형상으로 표시합니다.";
    foreach(var part in FurniturePart.Shape(f))Cube(g.transform,part.center,part.size,col,part.round);

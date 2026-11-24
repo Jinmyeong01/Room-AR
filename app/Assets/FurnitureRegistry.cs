@@ -1,0 +1,140 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+public partial class RoomPrototype
+{
+    [Serializable] sealed class RegistryResult { public string status = ""; public CatalogItem[] products = null; }
+    [Serializable] sealed class RegistrationRequest { public string url, requesterId; }
+    static readonly HttpClient registryClient = new HttpClient(new HttpClientHandler {
+        AllowAutoRedirect = false, UseCookies = false
+    });
+
+    static async Task<byte[]> RegistryBytes(string endpoint, string route, string payload, int limit, CancellationToken token)
+    {
+        if (!RoomRegistrySettings.IsValid(endpoint)) throw new InvalidDataException("서버 연결 설정에서 주소를 확인해 주세요.");
+        using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, endpoint.TrimEnd('/') + route);
+        if (payload != null) request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+        using var response = await registryClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException("서버가 요청을 처리하지 못했습니다 (" + (int)response.StatusCode + ").");
+        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("서버 응답 크기가 제한을 넘었습니다.");
+        using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var block = new byte[65536];
+        int count;
+        while ((count = await stream.ReadAsync(block, 0, block.Length, token).ConfigureAwait(false)) > 0) {
+            if (buffer.Length + count > limit) throw new InvalidDataException("서버 응답 크기가 제한을 넘었습니다.");
+            buffer.Write(block, 0, count);
+        }
+        return buffer.ToArray();
+    }
+
+    static string RegistryRequester()
+    {
+        const string key = "RoomRegistry.Requester";
+        var existing = PlayerPrefs.GetString(key, "");
+        if (existing.Length > 0) return existing;
+        string id = Guid.NewGuid().ToString("N");
+        PlayerPrefs.SetString(key, id);
+        PlayerPrefs.Save();
+        return id;
+    }
+
+    void RegistryLinkUI()
+    {
+        string endpoint = RoomRegistrySettings.BaseUrl;
+        var input = new TextField { value = productLink, name = "product-link-input" };
+        input.AddToClassList("input"); body.Add(input);
+        var search = new Button { text = "링크로 가구 찾기" };
+        search.AddToClassList("action"); search.AddToClassList("primary"); body.Add(search);
+        var results = Box(body, "link-result");
+        CancellationTokenSource active = null;
+
+        void Invalidate()
+        {
+            var previous = active;
+            active = null;
+            previous?.Cancel();
+        }
+
+        // This control owns the operation. Navigating away cancels placement as well as the download.
+        async void Run(Func<CancellationToken, Task> operation)
+        {
+            Invalidate();
+            using var owner = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            active = owner;
+            try { await operation(owner.Token); }
+            catch (Exception ex) {
+                if (active == owner && results.panel != null) {
+                    results.Clear();
+                    string error = ex is OperationCanceledException ? "시간이 초과되었습니다." :
+                        ex is HttpRequestException ? "서버 연결 또는 응답을 확인해 주세요." : ex.Message;
+                    Label(results, error + " 다시 조회할 수 있습니다.", "note");
+                }
+            } finally { if (active == owner) active = null; }
+        }
+
+        async Task FetchModel(CatalogItem item, CancellationToken token)
+        {
+            if (string.IsNullOrWhiteSpace(item.id) || string.IsNullOrWhiteSpace(item.name) ||
+                item.widthMm <= 0 || item.depthMm <= 0 || item.heightMm <= 0 || item.visualHeightMm < 0 ||
+                !RegistryMeshCache.ValidHash(item.visualMeshSha256) || item.meshUrl != "/api/meshes/" + item.visualMeshSha256)
+                throw new InvalidDataException("등록된 모델의 치수 또는 파일 정보가 잘못되었습니다.");
+            results.Clear(); Label(results, "3D 모델을 불러오는 중입니다.", "meta");
+            var path = Application.persistentDataPath;
+            bool cached = await Task.Run(() => RegistryMeshCache.Contains(path, item.visualMeshSha256), token);
+            token.ThrowIfCancellationRequested();
+            if (!cached) {
+                byte[] bytes = await RegistryBytes(endpoint, item.meshUrl, null, RegistryMeshCache.MaxMeshBytes, token);
+                token.ThrowIfCancellationRequested();
+                await Task.Run(() => RegistryMeshCache.Store(path, item.visualMeshSha256, bytes), token);
+            }
+            token.ThrowIfCancellationRequested();
+            item.visualMesh = "registry";
+            PlaceCatalogProduct(item);
+        }
+
+        async Task Lookup(CancellationToken token)
+        {
+            string url = productLink.Trim();
+            if (url.Length > 4096 || !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != "https" && uri.Scheme != "http") || uri.UserInfo.Length != 0)
+                throw new InvalidDataException("상품 페이지 링크를 입력해 주세요.");
+            results.Clear(); Label(results, "등록 상품을 찾고 있습니다.", "meta");
+            var bytes = await RegistryBytes(endpoint, "/api/products/resolve?url=" + Uri.EscapeDataString(url), null, 1024 * 1024, token);
+            token.ThrowIfCancellationRequested();
+            var result = JsonUtility.FromJson<RegistryResult>(Encoding.UTF8.GetString(bytes));
+            results.Clear();
+            if (result?.status == "unregistered") {
+                Label(results, "등록된 모델이 없습니다.", "note");
+                Action(results, "판매자 등록 요청", () => Run(async requestToken => {
+                    results.Clear(); Label(results, "등록 요청을 접수하고 있습니다.", "meta");
+                    var json = JsonUtility.ToJson(new RegistrationRequest { url = url, requesterId = RegistryRequester() });
+                    var reply = await RegistryBytes(endpoint, "/api/requests", json, 16384, requestToken);
+                    requestToken.ThrowIfCancellationRequested();
+                    var receipt = JsonUtility.FromJson<RegistryResult>(Encoding.UTF8.GetString(reply));
+                    if (receipt?.status != "requested") throw new InvalidDataException("등록 요청 접수 상태를 확인할 수 없습니다.");
+                    results.Clear(); Label(results, "등록 요청을 접수했습니다.", "note");
+                }));
+                return;
+            }
+            if (result?.status != "registered" || result.products == null || result.products.Length == 0)
+                throw new InvalidDataException("등록 상품 정보를 읽을 수 없습니다.");
+            if (result.products.Length == 1) { await FetchModel(result.products[0], token); return; }
+            Label(results, "배치할 상품 옵션을 선택해 주세요.", "note");
+            foreach (var item in result.products) {
+                string label = item.name + " · " + item.option + " · " + item.widthMm + " × " + item.depthMm + " × " + item.heightMm + " mm";
+                Action(results, label, () => Run(t => FetchModel(item, t)));
+            }
+        }
+
+        input.RegisterValueChangedCallback(e => { Invalidate(); productLink = e.newValue; results.Clear(); });
+        input.RegisterCallback<DetachFromPanelEvent>(_ => Invalidate());
+        search.clicked += () => Run(Lookup);
+    }
+}

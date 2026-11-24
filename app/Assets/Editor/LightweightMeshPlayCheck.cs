@@ -278,6 +278,7 @@ public static class LightweightMeshPlayCheck
             m.GetComponentInChildren<MeshFilter>().name == "Visual mesh"), "All four saved meshes reappear after reload");
         yield return Shot("04-reloaded");
         yield return CheckEditorBack();
+        yield return CheckARRehearsal();
 
         // Hide only these temporary test placements before comparing individual URL models.
         // The saved four-product project was already checked; these changes are never saved.
@@ -344,6 +345,12 @@ public static class LightweightMeshPlayCheck
         Press("도면이 있어요"); yield return Wait();
         Require(Get<int>("screen") == 11 && !Button("도면 확인 · 방 크기 입력").enabledSelf,
             "Plan route opens image input and requires an image");
+        Press("분석된 샘플 도면 사용"); yield return Wait();
+        Require(Data.floorplan != null && Data.floorplan.rooms.Length > 0 && Data.floorplan.wall.Length > 0 &&
+            !Get<bool>("planAnalyzing") && Button("도면 확인 · 방 크기 입력").enabledSelf && !Data.planScaleConfirmed,
+            "Bundled original and matching analyzed sample are usable offline before scale confirmation");
+        Press("도면 이미지 제거"); yield return Wait();
+        Require(Data.floorplan == null && string.IsNullOrEmpty(Data.planImageBase64), "Removing bundled sample clears its image and geometry");
         string fixture = Path.Combine(output, "test-floorplan.png");
         File.Copy(Path.GetFullPath(Path.Combine(Application.dataPath,"../Tools/floorplan-ai/tests/floorplan-1506.png")),fixture,true);
         Require(Invoke<bool>("ImportPlanImage", fixture), "Actual PNG import starts real CubiCasa analysis");
@@ -463,6 +470,58 @@ public static class LightweightMeshPlayCheck
         Require(Get<int>("screen") == 4 && Get<bool>("dirty") && JsonUtility.ToJson(Data) == dirtyJson,
             "Back cancels leave confirmation and retains unsaved furniture change");
         Number("가로 X (m)", oldX); Press("기기에 저장"); yield return Wait();
+    }
+    static IEnumerator CheckARRehearsal()
+    {
+        var selectedItem = Data.furniture[Get<int>("selected")];
+        var originalSize = new Vector3(selectedItem.w, selectedItem.h, selectedItem.d);
+        var revision = Data.arRevision;
+        Press("AR로 확인"); yield return Wait();
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--phone-ar-check") >= 0) {
+            var qr = Root.Q<Image>("phone-ar-qr");
+            Require(qr != null, "Camera AR handoff is available for the selected furniture");
+            float deadline = Time.realtimeSinceStartup + 30;
+            while (qr.image == null && Time.realtimeSinceStartup < deadline) yield return Wait(.15f);
+            Require(qr.image != null && qr.image.width >= 150 && Button("휴대폰 링크 복사") != null,
+                "Real selected furniture handoff responds over loopback and displays a decodable-size QR");
+            yield return Shot("16-phone-camera-ar-qr");
+        }
+        Press("AR 배치 연습 시작"); yield return Wait();
+        var session = Get<RoomARSession>("ar");
+        Require(session.IsRehearsal && session.Live && session.FloorCount == 1, "Rehearsal provides a virtual floor without opening the camera");
+        Press("기준점 맞추기"); yield return Wait();
+        var corner = new Vector3(.2f, 0f, .4f);
+        session.AimRehearsal(session.Camera.WorldToScreenPoint(corner));
+        Press("기준 모서리 지정"); yield return Wait();
+        session.AimRehearsal(session.Camera.WorldToScreenPoint(corner + Vector3.right));
+        Press("깊이 방향 벽 지정"); yield return Wait();
+        Press("외곽 확인 · 가구 표시"); yield return Wait();
+        var world = Get<Transform>("world");
+        Require(world.parent == session.Placement && world.localScale == Vector3.one &&
+                Get<List<GameObject>>("models").All(m => m.GetComponentInChildren<MeshFilter>().name == "Visual mesh"),
+            "AR placement attaches original furniture meshes to a unit-scale aligned origin");
+        var hit = corner + new Vector3(.65f,0f,-.2f);
+        session.AimRehearsal(session.Camera.WorldToScreenPoint(hit));
+        Press("선택한 바닥 위치로 이동"); yield return Wait();
+        Require(Vector2.Distance(new Vector2(selectedItem.x, selectedItem.z), new Vector2(.2f,.65f)) < .01f,
+            "Moving to aimed floor uses the rotated room coordinate system");
+        var yaw = selectedItem.yaw;
+        Press("45° 회전"); yield return Wait();
+        Require(Mathf.Abs(Mathf.DeltaAngle(yaw + 45,selectedItem.yaw)) < .01f &&
+                Vector3.Distance(originalSize,new Vector3(selectedItem.w, selectedItem.h, selectedItem.d)) < .001f,
+            "AR rotation preserves the registered furniture size");
+        Press("기준점 다시 맞추기"); yield return Wait();
+        Require(!session.Aligned && !session.HasCorner && Get<int>("screen") == 7, "Realignment releases the old guide and returns to the corner step");
+        Press("기준 모서리 지정"); yield return Wait();
+        Press("깊이 방향 벽 지정"); yield return Wait();
+        Press("외곽 확인 · 가구 표시"); yield return Wait();
+        yield return Shot("15-ar-placement-rehearsal");
+        Press("연습 배치 저장"); yield return Wait();
+        Require(Get<int>("screen") == 9 && !session.Live && Data.arRevision == revision && !Get<bool>("dirty"),
+            "Rehearsal saves edits without recording a physical AR check");
+        Press("배치 편집으로"); yield return Wait();
+        Require(world != null && world.parent == null && Get<List<GameObject>>("models").Count == Data.furniture.Count,
+            "Leaving rehearsal restores all furniture in the editor");
     }
     static VisualElement Preview => Root.Q("placement-preview");
     static IEnumerator Escape()

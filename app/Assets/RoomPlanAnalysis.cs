@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Security.Cryptography;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -12,6 +15,10 @@ public partial class RoomPrototype
     bool planAnalyzing, planCancel, lowPlanWalls;
     string planAnalysisState = "";
     System.Diagnostics.Process planProcess;
+    CancellationTokenSource remotePlanCancel;
+    static readonly HttpClient planClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) {
+        Timeout = TimeSpan.FromSeconds(195), MaxResponseContentBufferSize = 24 * 1024 * 1024
+    };
     AnalyzedFloorplan renderedPlan;
     Mesh wallPlanMesh;
     readonly List<Mesh> roomPlanMeshes = new();
@@ -27,10 +34,16 @@ public partial class RoomPrototype
     void StartPlanAnalysis() { if (!planAnalyzing && HasPlanImage) StartCoroutine(AnalyzePlanRoutine()); }
     void CancelPlanAnalysis() {
         planCancel=true;
+        remotePlanCancel?.Cancel();
         try { if(planProcess!=null && !planProcess.HasExited)planProcess.Kill(); } catch { }
     }
     IEnumerator AnalyzePlanRoutine()
     {
+        var endpoint = RoomRegistrySettings.BaseUrl;
+        if (!string.IsNullOrEmpty(endpoint)) {
+            yield return AnalyzeOnServer(endpoint);
+            yield break;
+        }
 #if UNITY_EDITOR
         string job=null, imageHash=null, projectId=data.projectId;
         System.Threading.Tasks.Task<string> stdout=null, stderr=null;
@@ -79,9 +92,59 @@ public partial class RoomPrototype
         finally { planProcess.Dispose();planProcess=null;planAnalyzing=false; }
         if(screen==11){Draw();message=planAnalysisState;}else message=success?"도면 분석이 완료되었습니다. 도면 입력 화면에서 확인해 주세요.":planAnalysisState;
 #else
-        message="현재 도면 AI 분석은 Unity Editor에 연결되어 있습니다. 기기 앱의 분석 서버 연결은 아직 준비 중입니다.";
+        planAnalysisState="도면을 분석할 서버 주소를 연결 설정에 저장한 뒤 ‘도면 AI 분석’을 눌러 주세요."; message=planAnalysisState; Draw();
         yield break;
 #endif
+    }
+
+    static async Task<string> RequestFloorplan(string endpoint, byte[] image, CancellationToken cancel)
+    {
+        if (!RoomRegistrySettings.IsValid(endpoint)) throw new IOException("서버 주소를 확인해 주세요.");
+        using var content = new ByteArrayContent(image);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        using var response = await planClient.PostAsync(endpoint.TrimEnd('/') + "/api/floorplans/analyze", content, cancel).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new IOException(response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable
+                ? "서버가 분석을 시작할 수 없습니다. 서버 설정을 확인하거나 잠시 후 다시 시도해 주세요."
+                : "도면을 분석하지 못했습니다. 다른 도면으로 다시 시도해 주세요.");
+        return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+    }
+
+    IEnumerator AnalyzeOnServer(string endpoint)
+    {
+        string encoded = data.planImageBase64, project = data.projectId;
+        var cancel = new CancellationTokenSource();
+        remotePlanCancel = cancel;
+        planAnalyzing = true;
+        planCancel = false;
+        planAnalysisState = "서버에서 도면의 벽과 방을 분석하고 있습니다…";
+        Draw();
+        var job = RequestFloorplan(endpoint, Convert.FromBase64String(encoded), cancel.Token);
+        while (!job.IsCompleted) yield return null;
+        try {
+            if (planCancel || project != data.projectId || data.planImageBase64 != encoded)
+                throw new OperationCanceledException();
+            var result = JsonUtility.FromJson<AnalyzedFloorplan>(job.GetAwaiter().GetResult());
+            FloorplanGeometry.Validate(result);
+            if (result.imageSha256 != PlanImageHash(encoded)) throw new IOException("분석 결과가 선택한 도면과 다릅니다.");
+            ReleaseAnalyzedPlanAssets();
+            data.floorplan = result;
+            data.selectedPlanRoom = result.rooms[0].id;
+            data.planScaleConfirmed = false;
+            data.d = data.w * result.depth / result.width;
+            dirty = true;
+            planAnalysisState = $"실내 영역 {result.rooms.Length}개를 만들었습니다. 실제 크기를 입력해 주세요.";
+        } catch (OperationCanceledException) {
+            planAnalysisState = "도면 분석이 취소되었거나 응답 시간이 지났습니다.";
+        } catch (Exception e) {
+            planAnalysisState = "분석 실패 · " + e.Message;
+        } finally {
+            planAnalyzing = false;
+            remotePlanCancel = null;
+            cancel.Dispose();
+        }
+        message = planAnalysisState;
+        if (screen == 11) Draw();
     }
 
     void AddAnalysisPreview(VisualElement parent)

@@ -16,10 +16,9 @@ public partial class RoomPrototype
     {
         Label(body, "도면 불러오기", "section-title");
         Text("PNG 또는 JPG 도면 이미지를 선택해 주세요.");
-        Action(body, HasPlanImage ? "다른 도면 이미지 선택" : "도면 이미지 선택", PickPlanImage, "primary").SetEnabled(!planAnalyzing);
-#if !UNITY_EDITOR
-        Label(body, "기기 앱의 사진 선택은 아직 연결되지 않았습니다. 저장된 도면은 계속 사용할 수 있습니다.", "note");
-#endif
+        Action(body, HasPlanImage ? "다른 도면 이미지 선택" : "도면 이미지 선택", OpenPlanPicker, "primary").SetEnabled(!planAnalyzing);
+        Action(body, "분석된 샘플 도면 사용", UseDemoFloorplan, "secondary").SetEnabled(!planAnalyzing);
+        AddRegistrySettings(body);
         if (HasPlanImage) {
             AddPlanPreview(body);
             Label(body, data.planImageName, "meta");
@@ -44,15 +43,32 @@ public partial class RoomPrototype
         Action(body, "구성 방법 다시 선택", () => Go(10), "text-action");
         Action(footer, "도면 확인 · 방 크기 입력", () => Go(2), "primary").SetEnabled(HasAnalyzedPlan && !planAnalyzing);
     }
-    void PickPlanImage()
+    void UseDemoFloorplan()
     {
-#if UNITY_EDITOR
-        var path = UnityEditor.EditorUtility.OpenFilePanelWithFilters("도면 이미지 선택", "", new[] { "도면 이미지", "png,jpg,jpeg" });
-        if (string.IsNullOrEmpty(path)) return;
-        ImportPlanImage(path);
-#else
-        message = "현재 도면 파일 선택은 Unity Editor에서 지원합니다.";
-#endif
+        if (planAnalyzing) return;
+        try {
+            var image = Resources.Load<TextAsset>("DemoFloorplan/plan");
+            var geometry = Resources.Load<TextAsset>("DemoFloorplan/geometry");
+            if (image == null || geometry == null) throw new InvalidDataException("샘플 자료가 없습니다.");
+            var plan = JsonUtility.FromJson<AnalyzedFloorplan>(geometry.text);
+            FloorplanGeometry.Validate(plan);
+            string encoded = Convert.ToBase64String(image.bytes);
+            if (!string.Equals(PlanImageHash(encoded), plan.imageSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("샘플 사진과 분석 결과가 일치하지 않습니다.");
+            ReleasePlanAssets();
+            ReleaseAnalyzedPlanAssets();
+            data.roomInput = "plan";
+            data.planImageName = "샘플 도면.png";
+            data.planImageBase64 = encoded;
+            data.floorplan = plan;
+            data.selectedPlanRoom = plan.rooms[0].id;
+            data.planScaleConfirmed = false;
+            data.d = data.w * plan.depth / plan.width;
+            planAnalysisState = $"기존 CubiCasa 분석 결과에서 실내 {plan.rooms.Length}개를 불러왔습니다.";
+            dirty = true;
+            message = planAnalysisState;
+            Draw();
+        } catch (Exception ex) { message = "샘플 도면 불러오기 실패: " + ex.Message; }
     }
     bool ImportPlanImage(string path)
     {
@@ -65,6 +81,7 @@ public partial class RoomPrototype
             if (!file.Exists || file.Length == 0 || file.Length > MaxPlanBytes)
                 throw new InvalidDataException("8 MB 이하의 도면 이미지를 선택해 주세요.");
             var bytes = File.ReadAllBytes(path);
+            PlanImageDimensions.Validate(bytes);
             texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             if (!texture.LoadImage(bytes) || texture.width > 8192 || texture.height > 8192 || (long)texture.width * texture.height > 16000000)
                 throw new InvalidDataException("도면을 읽지 못했습니다. 1,600만 화소 이하의 PNG/JPG를 선택해 주세요.");
@@ -84,8 +101,10 @@ public partial class RoomPrototype
         ReleasePlanAssets();
         try {
             if (data.planImageBase64.Length > (MaxPlanBytes + 2) / 3 * 4) return null;
+            var bytes = Convert.FromBase64String(data.planImageBase64);
+            PlanImageDimensions.Validate(bytes);
             planTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!planTexture.LoadImage(Convert.FromBase64String(data.planImageBase64))) { ReleasePlanAssets(); return null; }
+            if (!planTexture.LoadImage(bytes)) { ReleasePlanAssets(); return null; }
             loadedPlanBytes = data.planImageBase64; return planTexture;
         } catch { ReleasePlanAssets(); return null; }
     }

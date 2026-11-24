@@ -1,0 +1,200 @@
+import concurrent.futures
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import socket
+import struct
+import tempfile
+import threading
+import unittest
+from types import SimpleNamespace
+from io import BytesIO
+import urllib.error
+import urllib.parse
+
+from registry import Handler, make_server
+from registry_store import Conflict, NotFound, Registry, product_link
+
+
+LINK = "https://www.ikea.com/kr/ko/p/example-test-12345678/"
+BODY = dict(source=LINK, name="시험 책상", type="책상", option="화이트", widthMm=800,
+            depthMm=440, heightMm=720, photos=["https://shop.example/desk.jpg"])
+
+
+def model(scale=1):
+    return (struct.pack("<4sII", b"RMV1", 4, 4)
+            + struct.pack("<12f", 0, 0, 0, scale, 0, 0, 0, scale, 0, 0, 0, scale)
+            + struct.pack("<12I", 0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 2, 3))
+
+
+class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name, "registry.db")
+        self.store = Registry(self.path)
+
+    def create(self, **fields):
+        return self.store.draft({**BODY, **fields})["id"]
+
+    def test_seller_review_is_not_visible_to_buyer_until_approved(self):
+        draft = self.create()
+        first = self.store.put_mesh(draft, model())["visualMeshSha256"]
+        self.assertEqual(self.store.draft_mesh(draft), model())
+        self.assertEqual(self.store.resolve(LINK)["status"], "unregistered")
+        with self.assertRaises(NotFound):
+            self.store.mesh(first)
+        self.store.approve(draft, first)
+        self.assertEqual(self.store.resolve(LINK)["products"][0]["widthMm"], BODY["widthMm"])
+        self.assertEqual(self.store.mesh(first), model())
+        self.assertNotIn("photos", self.store.resolve(LINK)["products"][0])
+        with self.assertRaises(Conflict):
+            self.store.put_mesh(draft, model(2))
+
+    def test_multiple_options_and_marketplace_urls_preserve_identity(self):
+        for opt in ("화이트", "블랙"):
+            ident = self.create(option=opt)
+            self.store.put_mesh(ident, model())
+            self.store.approve(ident)
+        result = self.store.resolve(LINK.replace("www.ikea.com", "ikea.com") + "?utm_source=app")["products"]
+        self.assertEqual({p["option"] for p in result}, {"화이트", "블랙"})
+        self.assertEqual(len({p["id"] for p in result}), 2)
+        self.assertEqual(self.store.resolve(LINK + "?variant=walnut")["products"], [])
+        self.assertEqual(self.store.resolve(LINK.replace("/kr/", "/se/"))["products"], [])
+        self.assertNotEqual(product_link("https://shop.example/item/1?color=1")[0],
+                            product_link("https://shop.example/item/1?color=2")[0])
+
+    def test_reapproval_and_concurrent_seller_edits(self):
+        a = self.create()
+        b = self.create()
+        self.store.put_mesh(a, model())
+        self.store.put_mesh(b, model(2))
+        published = self.store.approve(a)
+        self.assertEqual(self.store.approve(a), published)
+        with self.assertRaises(Conflict):
+            self.store.approve(b)
+        c = self.create(name="수정 후")
+        self.store.put_mesh(c, model(2))
+        self.assertEqual(self.store.resolve(LINK)["products"][0]["name"], BODY["name"])
+        with self.assertRaises(Conflict):
+            self.store.approve(c, hashlib.sha256(model()).hexdigest())
+        self.store.approve(c)
+        p = Registry(self.path).resolve(LINK)["products"][0]
+        self.assertEqual((p["id"], p["name"], p["visualMeshVersion"]), (published["id"], "수정 후", "2"))
+        self.assertEqual(self.store.mesh(hashlib.sha256(model()).hexdigest()), model())
+
+    def test_duplicate_requests_and_clear_at_publication(self):
+        def request(i):
+            return self.store.request({"url": LINK, "requesterId": f"device_0{i % 2}"})
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(request, range(8)))
+        self.assertEqual(self.store.requests()["requests"], [{"source": LINK, "count": 2}])
+        draft = self.create()
+        self.store.put_mesh(draft, model())
+        self.store.approve(draft)
+        self.assertEqual(self.store.requests()["requests"], [])
+        with self.assertRaises(Conflict):
+            request(0)
+
+    def test_no_publication_before_valid_geometry_and_dimensions(self):
+        with self.assertRaises(ValueError):
+            self.create(heightMm=0)
+        d = self.create()
+        with self.assertRaises(Conflict):
+            self.store.approve(d)
+        for bad in (model()[:-1], model()[:-4] + struct.pack("<I", 600),
+                    model()[:12] + struct.pack("<f", float("nan")) + model()[16:]):
+            with self.assertRaises(ValueError):
+                self.store.put_mesh(d, bad)
+        self.assertEqual(self.store.draft_info(d)["visualMeshSha256"], "")
+
+
+class HttpTests(unittest.TestCase):
+    def test_seller_and_buyer_through_http(self):
+        token = "local-authorized-demo-token"
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp, "test.sqlite3")
+            try:
+                server = make_server("127.0.0.1", 0, db_path, token)
+            except PermissionError:
+                # The desktop automation environment may prohibit TCP listen(). Exercise
+                # the same stdlib HTTP parser, real socket streams and real handler.
+                server = None
+            store = Registry(db_path)
+            workers = []
+            if server:
+                listener = threading.Thread(target=server.serve_forever, daemon=True)
+                listener.start()
+            def api(method, path, data=None, seller=False, extra_headers=None, raw_response=False):
+                headers = {"Authorization": "Bearer " + token} if seller else {}
+                if isinstance(data, dict):
+                    data = json.dumps(data).encode()
+                    headers["Content-Type"] = "application/json"
+                elif isinstance(data, bytes):
+                    headers["Content-Type"] = "application/octet-stream"
+                headers.update(extra_headers or {})
+                if server:
+                    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                else:
+                    left, right = socket.socketpair()
+                    def serve():
+                        with right:
+                            Handler(right, ("127.0.0.1", 0), SimpleNamespace(server_address=("127.0.0.1", 0)),
+                                    store=store, seller_token=token)
+                    worker = threading.Thread(target=serve)
+                    worker.start()
+                    workers.append(worker)
+                    connection = http.client.HTTPConnection("127.0.0.1", timeout=5)
+                    left.settimeout(5)
+                    connection.sock = left
+                try:
+                    connection.request(method, path, body=data, headers=headers)
+                    with connection.getresponse() as response:
+                        payload = response.read()
+                        if response.status >= 400:
+                            raise urllib.error.HTTPError(path, response.status, response.reason, response.headers, BytesIO(payload))
+                        if raw_response:
+                            return response.status, response.headers, payload
+                        return json.loads(payload) if response.headers.get_content_type() == "application/json" else payload
+                finally:
+                    connection.close()
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    api("POST", "/api/seller/drafts", BODY)
+                self.assertEqual(error.exception.code, 401)
+                query = "/api/products/resolve?" + urllib.parse.urlencode({"url": LINK})
+                self.assertEqual(api("GET", query)["status"], "unregistered")
+                self.assertEqual(api("POST", "/api/requests", {"url": LINK, "requesterId": "device_xyz"})["count"], 1)
+                d = api("POST", "/api/seller/drafts", BODY, True)["id"]
+                url = "/api/seller/drafts/" + d
+                digest = api("PUT", url + "/mesh", model(), True)["visualMeshSha256"]
+                self.assertEqual(api("GET", url + "/mesh", seller=True), model())
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    api("GET", "/api/meshes/" + digest)
+                self.assertEqual(error.exception.code, 404)
+                api("POST", url + "/approve", {"visualMeshSha256": digest}, True)
+                p = api("GET", query)["products"][0]
+                self.assertEqual(api("GET", p["meshUrl"]), model())
+                ar = "/api/products/" + p["id"] + "/model.usdz?v=" + p["visualMeshVersion"]
+                status, headers, package = api("GET", ar, raw_response=True)
+                self.assertEqual((status, headers.get_content_type()), (200, "model/vnd.usdz+zip"))
+                self.assertEqual(api("GET", ar, extra_headers={"Range":"bytes=0-3"}, raw_response=True)[0::2],
+                                 (206, b"PK\x03\x04"))
+                status, hdr, empty = api("HEAD", ar, raw_response=True)
+                self.assertEqual((status, int(hdr.get("Content-Length")), empty), (200, len(package), b""))
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    api("GET", ar + "0")
+                self.assertEqual(error.exception.code, 409)
+                self.assertEqual(api("GET", "/api/seller/requests", seller=True)["requests"], [])
+            finally:
+                if server:
+                    server.shutdown()
+                    server.server_close()
+                    listener.join(timeout=2)
+                for worker in workers:
+                    worker.join(timeout=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

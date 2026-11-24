@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>내 방에 가구 놓기 · Room-AR</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f6f7f2;color:#19372b;font:16px/1.5 system-ui,sans-serif}main{max-width:30rem;margin:10vh auto;padding:24px}h1{font-size:1.7rem}button{padding:.85rem 1.2rem;border:0;border-radius:12px;background:#155a42;color:white;font:inherit;cursor:pointer}button:disabled{opacity:.55}#hud{position:absolute;bottom:6%;left:4%;right:4%;color:white;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.5rem}#hint{background:#172d24dc;border-radius:10px;padding:.6rem 1rem}#usb{overflow-wrap:anywhere}code{user-select:all}canvas{display:none}[hidden]{display:none!important}</style>
+<main><p>Room-AR</p><h1 id="name">내 방에 가구 놓기</h1><p id="dims"></p><p id="message" role="status">가구와 카메라 AR 지원 여부를 확인하고 있습니다.</p><button id="start" disabled>카메라 켜고 바닥에 놓기</button><p id="usb" hidden></p></main>
+<div id="hud" hidden><span id="hint">바닥을 천천히 비춰 주세요.</span><button id="rotate" hidden>45° 회전</button><button id="end">종료</button></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let points,indices,session,localSpace,hitSource,placed,angle=0,target=null,gl,program,model,marker,locations,disposed=false,hitAtTarget=null,anchor=null,placementVersion=0;
+const vertex='attribute vec3 p;attribute vec3 n;uniform mat4 vp;uniform mat4 pose;uniform float yaw;varying vec3 normal;void main(){float c=cos(yaw),s=sin(yaw);mat3 r=mat3(c,0.,-s,0.,1.,0.,s,0.,c);normal=mat3(pose)*r*n;gl_Position=vp*pose*vec4(r*p,1.);}';
+const fragment='precision mediump float;uniform vec3 color;varying vec3 normal;void main(){float light=.55+.45*abs(dot(normalize(normal),normalize(vec3(.4,1.,.6))));gl_FragColor=vec4(color*light,1.);}';
+function shader(kind,src){const sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error('그래픽 셰이더를 열 수 없습니다.');return sh;}
+function buffer(data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);return b;}
+function drawable(verts,norms,mode){return {p:buffer(verts),n:buffer(norms),count:verts.length/3,mode};}
+function initGL(){
+ const canvas=document.createElement('canvas');gl=canvas.getContext('webgl',{xrCompatible:true,alpha:true,antialias:true});
+ if(!gl)throw Error('휴대폰에서 AR 그래픽을 초기화하지 못했습니다.');
+ program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('그래픽 프로그램을 열 수 없습니다.');gl.useProgram(program);
+ locations={p:gl.getAttribLocation(program,'p'),n:gl.getAttribLocation(program,'n')};
+ for(const u of ['vp','pose','yaw','color'])locations[u]=gl.getUniformLocation(program,u);
+ const verts=new Float32Array(indices.length*3),norms=new Float32Array(verts.length);
+ for(let i=0;i<indices.length;i+=3){
+  for(let k=0;k<3;k++)verts.set(points.subarray(indices[i+k]*3,indices[i+k]*3+3),(i+k)*3);
+  const j=i*3,ax=verts[j+3]-verts[j],ay=verts[j+4]-verts[j+1],az=verts[j+5]-verts[j+2],bx=verts[j+6]-verts[j],by=verts[j+7]-verts[j+1],bz=verts[j+8]-verts[j+2];
+  const x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx,l=Math.hypot(x,y,z)||1;
+  for(let k=0;k<3;k++) norms.set([x/l,y/l,z/l],j+k*3);
+ }
+ model=drawable(verts,norms,gl.TRIANGLES);
+ const ring=[],up=[];for(let i=0;i<=64;i++){const a=i*Math.PI/32;ring.push(.095*Math.cos(a),.004,.095*Math.sin(a));up.push(0,1,0);}marker=drawable(ring,up,gl.LINE_STRIP);
+ gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+}
+function multiply(a,b){const m=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)m[c*4+r]+=a[k*4+r]*b[c*4+k];return m;}
+function draw(obj,pose,yaw,color){
+ for(const k of ['p','n']){gl.bindBuffer(gl.ARRAY_BUFFER,obj[k]);gl.enableVertexAttribArray(locations[k]);gl.vertexAttribPointer(locations[k],3,gl.FLOAT,false,0,0);}
+ gl.uniformMatrix4fv(locations.pose,false,pose);gl.uniform1f(locations.yaw,yaw);gl.uniform3fv(locations.color,color);gl.drawArrays(obj.mode,0,obj.count);
+}
+function place(){
+ if(!target)return;
+ const version=++placementVersion;
+ if(anchor){anchor.delete();anchor=null;}
+ placed=new Float32Array(target);
+ if(hitAtTarget?.createAnchor)hitAtTarget.createAnchor().then(a=>{if(session&&version===placementVersion)anchor=a;else a.delete();}).catch(()=>{});
+ $('rotate').hidden=false;$('hint').textContent='다른 바닥을 누르면 가구가 이동합니다.';
+}
+function frame(_,f){
+ if(!session||f.session!==session)return;session.requestAnimationFrame(frame);
+ const layer=session.renderState.baseLayer,pose=f.getViewerPose(localSpace);target=null;hitAtTarget=null;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ if(!pose){$('hint').textContent='추적을 다시 잡도록 바닥을 천천히 비춰 주세요.';return;}
+ for(const hit of f.getHitTestResults(hitSource)){const p=hit.getPose(localSpace);if(p&&p.transform.matrix[5]>.9){target=p.transform.matrix;hitAtTarget=hit;break;}}
+ if(!placed)$('hint').textContent=target?'바닥의 원이 보이면 화면을 눌러 가구를 놓으세요.':'무늬가 있는 바닥을 천천히 비춰 주세요.';
+ if(anchor){const a=f.getPose(anchor.anchorSpace,localSpace);if(a)placed=a.transform.matrix;}
+ for(const v of pose.views){const vp=layer.getViewport(v);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.uniformMatrix4fv(locations.vp,false,multiply(v.projectionMatrix,v.transform.inverse.matrix));
+  if(placed)draw(model,placed,angle,[.78,.74,.67]);if(target)draw(marker,target,0,[.25,1,.65]);
+ }
+}
+function cleanup(){
+ placementVersion++;if(anchor){anchor.delete();anchor=null;}
+ session=null;localSpace=null;target=null;hitAtTarget=null;placed=null;angle=0;if(hitSource){hitSource.cancel();hitSource=null;}
+ if(gl){gl.getExtension('WEBGL_lose_context')?.loseContext();gl=null;}
+ $('hud').hidden=true;$('rotate').hidden=true;$('start').disabled=disposed;
+}
+async function start(){
+ $('start').disabled=true;
+ try{
+  // requestSession must be the direct result of the user's tap.
+  session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay','anchors'],domOverlay:{root:$('hud')}});
+  session.addEventListener('end',cleanup,{once:true});initGL();await gl.makeXRCompatible();
+  session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});
+  localSpace=await session.requestReferenceSpace('local');const viewer=await session.requestReferenceSpace('viewer');
+  hitSource=await session.requestHitTestSource({space:viewer});if(!hitSource)throw Error('바닥을 인식할 수 없습니다.');
+  session.addEventListener('select',place);$('hud').hidden=false;session.requestAnimationFrame(frame);
+ }catch(e){if(session)await session.end().catch(()=>{});cleanup();$('message').textContent='카메라 AR을 시작하지 못했습니다. Chrome 카메라 권한과 Google Play AR 서비스를 확인한 뒤 다시 눌러 주세요. ('+e.name+')';}
+}
+$('start').onclick=start;$('rotate').onclick=()=>{angle+=Math.PI/4;};$('end').onclick=()=>session?.end();
+for(const id of ['rotate','end'])$(id).addEventListener('beforexrselect',e=>e.preventDefault());
+async function load(){
+ if(!window.isSecureContext){$('message').textContent='Android Chrome은 이 Wi-Fi 주소에서 카메라 AR을 열 수 없습니다.';$('usb').hidden=false;
+ const port=location.port||'80',p=location.pathname;$('usb').textContent='Mac과 휴대폰을 USB로 연결하고 Android Chrome의 포트 전달을 한 번 설정하세요. Mac Chrome의 chrome://inspect/#devices → Port forwarding에서 '+port+' → 127.0.0.1:'+port+' 를 추가한 뒤 휴대폰에서 http://127.0.0.1:'+port+p+' 를 여세요. Android의 USB 디버깅과 이 Mac 연결 승인이 필요합니다.';return;}
+ if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-ar'))throw Error('ARCore 지원 Android 기기에서 Chrome을 열고 Google Play AR 서비스를 확인해 주세요.');
+ const responses=await Promise.all(['./details.json','./mesh.rmv'].map(url=>fetch(url)));
+ if(responses.some(r=>!r.ok))throw Error('가구 링크가 만료되었습니다. Mac에서 다시 연결해 주세요.');
+ const item=await responses[0].json(),bytes=await responses[1].arrayBuffer(),v=new DataView(bytes);
+ const count=v.getUint32(4,true),tri=v.getUint32(8,true);if(v.getUint32(0,true)!==0x31564d52||bytes.byteLength!==12+12*count+12*tri||!count||!tri)throw Error('가구 메시를 읽을 수 없습니다.');
+ points=new Float32Array(bytes,12,count*3);indices=new Uint32Array(bytes,12+12*count,tri*3);
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],size=[item.widthMm,item.heightMm,item.depthMm].map(x=>x/1000);
+ for(let i=0;i<points.length;i++){const k=i%3;lo[k]=Math.min(lo[k],points[i]);hi[k]=Math.max(hi[k],points[i]);}
+ const pivot=[(lo[0]+hi[0])/2,lo[1],(lo[2]+hi[2])/2];for(let i=0;i<points.length;i++){const k=i%3;points[i]=(points[i]-pivot[k])*size[k]/(hi[k]-lo[k])*(k===2?-1:1);}
+ for(let i=0;i<indices.length;i+=3){const b=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=b;}
+ $('name').textContent=item.name;$('dims').textContent=item.widthMm+' × '+item.depthMm+' × '+item.heightMm+' mm';$('message').textContent='카메라를 켜고 실제 바닥에 원이 보이면 화면을 누르세요.';$('start').disabled=false;
+}
+load().catch(e=>{$('message').textContent=e.message;});window.addEventListener('pagehide',()=>{disposed=true;if(session)session.end().catch(()=>{});});
+</script></html>

@@ -1,5 +1,5 @@
 {
-  "source_run": "2026-11-16 missing-parts and simplification experiment",
+  "source_run": "2026-11-16 reconstruction; entries with source_run override their origin",
   "format": "RMV1 little-endian; Unity metres/Y-up; pivot normalized at runtime",
   "manual_geometry": false,
   "human_candidate_selection": true,
@@ -49,12 +49,12 @@
     {
       "id": "CHAIR-003",
       "source_url": "https://www.ikea.com/kr/ko/p/bergmund-chair-black-gunnared-medium-grey-s49384313/",
-      "source_glb_sha256": "1286150805f994249a8ad5fdf2fc09f823b89f704bbb85a61753c7134b249319",
-      "unity_mesh_sha256": "740123d9e60fc0b4d63637da35bab1889a4d4a1a943f8443db8c55fe9d71c27b",
-      "triangles": 20000,
-      "vertices": 10002,
-      "model": "2-standard",
-      "preprocessing": "GroundingDINO + SAM",
+      "source_glb_sha256": "c9e051408aa20b9c9706cce9eb54c12d747d34ba01e8f3b120de64986d144f96",
+      "unity_mesh_sha256": "54f643715583c48025c235928757dcf00ec32a003b94f4a740f5de7ad4b82e4f",
+      "triangles": 18000,
+      "vertices": 9012,
+      "model": "TRELLIS-image-large",
+      "preprocessing": "alt50",
       "dimensions_input_mm": {
         "width": 520,
         "depth": 590,
@@ -65,7 +65,16 @@
         960,
         590
       ],
-      "collision_model": false
+      "collision_model": false,
+      "replaces": {
+        "model": "2-standard",
+        "preprocessing": "GroundingDINO + SAM",
+        "source_glb_sha256": "1286150805f994249a8ad5fdf2fc09f823b89f704bbb85a61753c7134b249319",
+        "unity_mesh_sha256": "740123d9e60fc0b4d63637da35bab1889a4d4a1a943f8443db8c55fe9d71c27b"
+      },
+      "source_triangles": 396020,
+      "source_run": "2026-11-19 clean runtime",
+      "visual_mesh_version": "2026-11-23-trellis-v1"
     },
     {
       "id": "CHAIR-004",
@@ -112,12 +121,12 @@
     {
       "id": "DESK-001",
       "source_url": "https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/",
-      "source_glb_sha256": "222a4680b51964060d29aadda75ee3c828462108798455cc5328e8d4ec9f1e82",
-      "unity_mesh_sha256": "010c92d36e86a311be2af5fe2c56f146649ca558fa4a9257d95e4350d8e24605",
-      "triangles": 20000,
-      "vertices": 10001,
-      "model": "2-standard",
-      "preprocessing": "GroundingDINO + SAM",
+      "source_glb_sha256": "5ee7edb38d7ad18b0e0d229501af334c9fa68203dd4bc4587869a811069907b9",
+      "unity_mesh_sha256": "43df539ec06f989821d936fe6d5456baae82c1410eab617ed5cab90b6face50e",
+      "triangles": 18000,
+      "vertices": 9012,
+      "model": "TRELLIS-image-large",
+      "preprocessing": "sam25",
       "dimensions_input_mm": {
         "width": 1000,
         "depth": 600,
@@ -128,7 +137,16 @@
         740,
         600
       ],
-      "collision_model": false
+      "collision_model": false,
+      "replaces": {
+        "model": "2-standard",
+        "preprocessing": "GroundingDINO + SAM",
+        "source_glb_sha256": "222a4680b51964060d29aadda75ee3c828462108798455cc5328e8d4ec9f1e82",
+        "unity_mesh_sha256": "010c92d36e86a311be2af5fe2c56f146649ca558fa4a9257d95e4350d8e24605"
+      },
+      "source_triangles": 368004,
+      "source_run": "2026-11-19 clean runtime",
+      "visual_mesh_version": "2026-11-23-trellis-v1"
     },
     {
       "id": "DESK-002",
@@ -217,12 +235,12 @@
     {
       "id": "BED-003",
       "source_url": "https://www.ikea.com/kr/ko/p/malm-ottoman-bed-white-90404803/",
-      "source_glb_sha256": "e3c7923961856ea43c9c3638630ad8a6abef7e49f312a8f70547af2f04a7771d",
-      "unity_mesh_sha256": "dcb8c31bd32020772dd7306bdefc11d606664c6b2abcd5921fffeaf79ee8a009",
-      "triangles": 20000,
-      "vertices": 9996,
-      "model": "2-standard",
-      "preprocessing": "GroundingDINO + SAM",
+      "source_glb_sha256": "99daa39dbd411d6be1fa5329f3d9ae119e90aa6f56dc876d2cdf85ba90179f07",
+      "unity_mesh_sha256": "9f744ac611f2f051970f8660eddf4a71d81b75602e5f2536f68c5a3ce865af9c",
+      "triangles": 18000,
+      "vertices": 9004,
+      "model": "TRELLIS-image-large",
+      "preprocessing": "sam50_cfg7p5",
       "dimensions_input_mm": {
         "width": 1660,
         "depth": 2090,
@@ -233,17 +251,26 @@
         1000,
         2090
       ],
-      "collision_model": false
+      "collision_model": false,
+      "replaces": {
+        "model": "2-standard",
+        "preprocessing": "GroundingDINO + SAM",
+        "source_glb_sha256": "e3c7923961856ea43c9c3638630ad8a6abef7e49f312a8f70547af2f04a7771d",
+        "unity_mesh_sha256": "dcb8c31bd32020772dd7306bdefc11d606664c6b2abcd5921fffeaf79ee8a009"
+      },
+      "source_triangles": 564112,
+      "source_run": "2026-11-19 clean runtime",
+      "visual_mesh_version": "2026-11-23-trellis-v1"
     },
     {
       "id": "WARDROBE-001",
       "source_url": "https://www.ikea.com/kr/ko/p/kleppstad-wardrobe-with-3-doors-white-80441759/",
-      "source_glb_sha256": "838023c299a7c6008230d9dd8ffd84ed89816a2e5c4c85bde26a5d8faf1d914f",
-      "unity_mesh_sha256": "1ddc3ad1cc9cbca5d0eb05275fc313966e360cb6b767ebb7f938186aefbe931c",
-      "triangles": 40000,
-      "vertices": 20002,
-      "model": "2mv-standard-single",
-      "preprocessing": "U2Net baseline retained for panel details",
+      "source_glb_sha256": "20eee603b8d4fe4bd756f38ccaa6afff6f07147e2562564c6652cd1ed2fc0dc0",
+      "unity_mesh_sha256": "19da7a299b7461a6ff10e6a998adfea2703c4520b478d9925ce8a46c4abb2bca",
+      "triangles": 18000,
+      "vertices": 9001,
+      "model": "TRELLIS-image-large",
+      "preprocessing": "sam50",
       "dimensions_input_mm": {
         "width": 1170,
         "depth": 550,
@@ -254,7 +281,16 @@
         1760,
         550
       ],
-      "collision_model": false
+      "collision_model": false,
+      "replaces": {
+        "model": "2mv-standard-single",
+        "preprocessing": "U2Net baseline retained for panel details",
+        "source_glb_sha256": "838023c299a7c6008230d9dd8ffd84ed89816a2e5c4c85bde26a5d8faf1d914f",
+        "unity_mesh_sha256": "1ddc3ad1cc9cbca5d0eb05275fc313966e360cb6b767ebb7f938186aefbe931c"
+      },
+      "source_triangles": 648012,
+      "source_run": "2026-11-19 clean runtime",
+      "visual_mesh_version": "2026-11-23-trellis-v1"
     },
     {
       "id": "WARDROBE-002",
