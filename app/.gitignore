@@ -8,6 +8,10 @@
 /[Mm]emoryCaptures/
 /[Rr]ecordings/
 
+# AR Foundation moves simulation settings here temporarily during player builds.
+/Assets/XR/Temp/
+/Assets/XR/Temp.meta
+
 .vs/
 .vscode/
 .idea/

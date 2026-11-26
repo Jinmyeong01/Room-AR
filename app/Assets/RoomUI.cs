@@ -15,6 +15,9 @@ public partial class RoomPrototype
 
     void Start()
     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        Application.targetFrameRate = 60;
+#endif
         foreach (var c in FindObjectsByType<Camera>(FindObjectsSortMode.None)) c.gameObject.SetActive(false);
         cam = new GameObject("Design Camera").AddComponent<Camera>();
         cam.clearFlags = CameraClearFlags.SolidColor;
