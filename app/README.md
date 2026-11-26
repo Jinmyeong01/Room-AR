@@ -84,11 +84,15 @@ New-Item -ItemType Directory -Force Builds | Out-Null
   -logFile Builds/android-build.log
 ```
 
-- 성공 시 결과: `app/Builds/RoomPrototype-0.3.1.apk`
+- 성공하면 `app/Builds/RoomPrototype-0.3.2.apk`가 생성됩니다.
 - 빌드 로그: `app/Builds/android-build.log`
-- 스크립트 설정: 버전 0.3.1, 버전 코드 5, Android 10 이상(API 29), ARM64, Development Build
+- Android 빌드는 버전 0.3.2, 버전 코드 6이며 Android 10 이상(API 29), ARM64용 Development Build입니다.
 - 앱 식별자: `com.arteam.roomprototype`
 - AR 테스트는 ARCore 지원 Android 기기에서 진행합니다. 기존 팀 테스트 기준은 Galaxy S25 / Android 15입니다.
+
+Android에서 도면을 편집할 때 앱의 목표는 60FPS입니다. 카메라 AR에서는 AR Foundation이 지원 기기의 AR 세션 프레임률에 맞추고, AR을 종료하면 편집 화면의 목표로 돌아옵니다. 실제 프레임률은 기기와 장면에 따라 달라집니다.
+
+실기기에서 확인하려면 Unity Profiler를 실행 중인 Android 플레이어에 연결합니다. 같은 가구 배치로 **도면 편집 → 카메라 AR에서 바닥 인식·가구 배치 → 도면 편집 복귀**를 진행하고, 각 구간의 프레임 시간을 Timeline에서 확인합니다. 프레임당 약 16.7ms는 60FPS, 약 33.3ms는 30FPS에 해당합니다. 기종과 구간별 측정값을 함께 기록합니다.
 
 이 명령의 신규 환경 실행은 아직 팀 검증이 필요합니다. 같은 이름의 기존 APK가 있을 수 있으므로 성공 로그와 파일 생성 시각을 함께 확인합니다.
 
