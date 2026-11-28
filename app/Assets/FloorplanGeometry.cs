@@ -21,6 +21,7 @@ using UnityEngine.Rendering;
     public PlanCleanupSettings cleanup;
     public float forwardSeconds, totalSeconds; public bool heightsInferred;
     public PlanRect[] wall, doors, windows; public PlanRegion[] rooms;
+    [NonSerialized] internal byte[] floorCoverage;
 }
 
 public static class FloorplanGeometry
@@ -61,6 +62,74 @@ public static class FloorplanGeometry
     {
         foreach (var r in rects) if (x >= r.x && z >= r.z && x < r.x+r.w && z < r.z+r.d) return true;
         return false;
+    }
+
+    // The floor meshes use these exact rectangles. Combine adjacent room regions
+    // before testing the footprint so a region seam has no physical effect.
+    static byte[] CoveredFloor(AnalyzedFloorplan plan)
+    {
+        if (plan.floorCoverage != null) return plan.floorCoverage;
+        var floor = new byte[checked(plan.width * plan.depth)];
+        foreach (var region in plan.rooms)
+            foreach (var rect in region.rectangles)
+                for (int z = rect.z; z < rect.z + rect.d; z++)
+                    Array.Fill(floor, (byte)1, z * plan.width + rect.x, rect.w);
+        plan.floorCoverage = floor;
+        return floor;
+    }
+
+    public static bool ContainsFurniture(AnalyzedFloorplan plan, float metresPerPixel, FurnitureData item)
+    {
+        if (plan?.rooms == null || plan.width <= 0 || plan.depth <= 0 ||
+            !Finite(metresPerPixel) || metresPerPixel <= 0 || item == null ||
+            !Finite(item.x) || !Finite(item.z) || !Finite(item.w) || !Finite(item.d) || !Finite(item.yaw) ||
+            item.w <= 0 || item.d <= 0) return false;
+
+        var center = new Vector2(item.x, item.z) / metresPerPixel;
+        float angle = (item.yaw % 360f) * Mathf.Deg2Rad;
+        float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
+        var right = new Vector2(cos, -sin) * (.5f * item.w / metresPerPixel);
+        var forward = new Vector2(sin, cos) * (.5f * item.d / metresPerPixel);
+        Span<Vector2> corners = stackalloc Vector2[4] {
+            center - right - forward, center + right - forward,
+            center + right + forward, center - right + forward
+        };
+        // A corner exactly on a grid line can round either way. Limit this allowance
+        // in both pixels and metres so a coarse legacy plan does not hide overhangs.
+        float pixelTolerance = Mathf.Min(.001f, .00001f / metresPerPixel);
+        var minimum = corners[0]; var maximum = corners[0];
+        for (int i = 1; i < corners.Length; i++) {
+            minimum = Vector2.Min(minimum, corners[i]);
+            maximum = Vector2.Max(maximum, corners[i]);
+        }
+        if (minimum.x < -pixelTolerance || minimum.y < -pixelTolerance ||
+            maximum.x > plan.width + pixelTolerance || maximum.y > plan.depth + pixelTolerance) return false;
+
+        var floor = CoveredFloor(plan);
+        int firstRow = Mathf.Clamp(Mathf.FloorToInt(minimum.y + pixelTolerance), 0, plan.depth - 1);
+        int lastRow = Mathf.Clamp(Mathf.CeilToInt(maximum.y - pixelTolerance), firstRow + 1, plan.depth);
+        for (int z = firstRow; z < lastRow; z++) {
+            // The intersection of a convex footprint with a row is one interval
+            // in X. Include every intersected cell, including enclosed floor holes.
+            float left = float.PositiveInfinity, rightmost = float.NegativeInfinity;
+            for (int i = 0; i < corners.Length; i++) {
+                var a = corners[i]; var b = corners[(i + 1) % corners.Length];
+                if (a.y > b.y) (a, b) = (b, a);
+                if (a.y > z + 1 || b.y < z) continue;
+                float x0 = a.x, x1 = b.x;
+                if (b.y > a.y) {
+                    float dx = b.x - a.x;
+                    x0 += dx * Mathf.Clamp01((z - a.y) / (b.y - a.y));
+                    x1 = a.x + dx * Mathf.Clamp01((z + 1 - a.y) / (b.y - a.y));
+                }
+                left = Mathf.Min(left, Mathf.Min(x0, x1));
+                rightmost = Mathf.Max(rightmost, Mathf.Max(x0, x1));
+            }
+            int start = Mathf.Clamp(Mathf.FloorToInt(left + pixelTolerance), 0, plan.width - 1);
+            int end = Mathf.Clamp(Mathf.CeilToInt(rightmost - pixelTolerance), start + 1, plan.width);
+            if (Array.IndexOf(floor, (byte)0, z * plan.width + start, end - start) >= 0) return false;
+        }
+        return true;
     }
 
     // Unit-height extrusion in cropped pixel coordinates. Exposed faces only;

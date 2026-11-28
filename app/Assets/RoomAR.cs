@@ -13,20 +13,33 @@ public partial class RoomPrototype
     Camera screenCamera;
     bool ARLive => ar != null && ar.Live;
     bool ARCanEdit => ar != null && ar.CanEdit;
+    Vector2[] ManualARBoundary() => data.roomInput == "plan" || data.manualRoom == null ? null : ManualRoomGeometry.Points(data);
 
-    void RequestAR()
+    void RequestAR() => Go(13);
+
+    void ARModePicker()
     {
-        singleFurnitureAR = false;
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-        if (selected < 0 || selected >= data.furniture.Count || data.furniture[selected].removed)
-            selected = data.furniture.FindIndex(item => !item.removed);
-        singleFurnitureAR = selected >= 0;
+        int count = 0;
+        foreach (var item in data.furniture) if (!item.removed) count++;
+        if (count == 0) {
+            Label(body, "도면에 가구를 추가하거나 숨긴 가구를 복원해 주세요.", "note");
+            return;
+        }
+        int itemIndex = selected >= 0 && selected < data.furniture.Count && !data.furniture[selected].removed
+            ? selected : data.furniture.FindIndex(item => !item.removed);
+        Action(body, "가구 하나 AR", () => { selected = itemIndex; StartCameraView(true); }, "secondary");
+        Label(body, data.furniture[itemIndex].name, "meta");
+        Action(body, "배치 전체 AR", () => StartCameraView(false), "primary");
+        Label(body, $"도면에 보이는 가구 {count}개의 크기, 간격과 방향을 유지합니다.", "meta");
+    }
+
+    void StartCameraView(bool single)
+    {
+        singleFurnitureAR = single;
         singleFurnitureYaw = 0;
-#endif
         Go(6);
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-        // The AR button is the user's camera request; keep the editable layout in memory.
-        ar.Begin(data.w, data.d);
+        ar.Begin(data.w, data.d, ManualARBoundary());
 #endif
     }
     void ARChanged()
@@ -43,7 +56,7 @@ public partial class RoomPrototype
         page = Box(root, "page");
         var header = Box(page, "header ar-surface");
         NavigationButtons(header);
-        Label(header, ShowingSingleFurniture ? "실제 공간에 보기" : ar.IsRehearsal ? "AR 배치 연습 · 가상 바닥" : screen == 6 ? "AR 준비" : screen == 7 ? "기준점 맞추기" : "AR 배치 확인", "title");
+        Label(header, ar.IsRehearsal ? "AR 배치 연습 · 가상 바닥" : screen == 6 ? (singleFurnitureAR ? "가구 하나 AR" : "배치 전체 AR") : screen == 7 ? "기준점 맞추기" : "AR 배치 확인", "title");
         status = Label(page, data.name + " · 저장본 v" + data.layoutRevision, "status ar-surface");
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
         if (ARLive) {
@@ -76,7 +89,7 @@ public partial class RoomPrototype
 #if UNITY_EDITOR || UNITY_STANDALONE
             Label(body, "휴대폰 카메라로 보기", "hero-title");
             PhoneARHandoffUI();
-            Action(body, "AR 배치 연습 시작", () => ar.BeginRehearsal(data.w, data.d), "secondary");
+            Action(body, "AR 배치 연습 시작", () => ar.BeginRehearsal(data.w, data.d, ManualARBoundary()), "secondary");
 #else
             Text(ar.Status);
             Label(body, singleFurnitureAR ? "카메라가 열리면 이 가구를 놓을 바닥을 한 번 누르세요." : "카메라로 방 모서리와 깊이 방향을 차례로 지정하세요.", "note");
@@ -84,7 +97,7 @@ public partial class RoomPrototype
             if (ar.PermissionDenied) Action(body, "앱 설정 열기", () => ar.OpenSettings(), "secondary");
             arMain = Action(footer, ar.Busy ? "카메라 준비 중…" : "카메라 다시 시작", () => {
                 if (ar.Busy) return;
-                ar.Begin(data.w, data.d);
+                ar.Begin(data.w, data.d, ManualARBoundary());
             }, "primary");
             arMain.SetEnabled(!ar.Busy);
 #endif
@@ -98,11 +111,6 @@ public partial class RoomPrototype
                     Rebuild();
                 }, "secondary");
             }
-            Action(body, "도면 전체 배치 맞추기", () => {
-                singleFurnitureAR = false;
-                ar.ResetAlignment(false);
-                Go(7);
-            }, "text-action");
             arMain = Action(footer, ar.HasCorner ? "가운데 표시로 옮기기" : "가운데 표시에 놓기",
                 () => ar.PlaceSingleFurniture(ar.TargetScreenPoint), "primary");
         } else if (screen == 6) {
@@ -111,7 +119,8 @@ public partial class RoomPrototype
         } else if (screen == 7) {
             Label(body, ar.Aligned ? "방 외곽을 확인하세요" : ar.HasCorner ? "2. 깊이 방향 벽 지정" : "1. 기준 모서리 지정", "section-title");
             Text(ar.Status);
-            if (!ar.HasCorner) Label(body, ar.IsRehearsal ? "가상 바닥을 클릭하거나 주황색 점을 기준 모서리로 선택하세요." : "방의 기준 모서리 바닥에 + 표시를 맞추세요. 이 점이 X=0, Z=0이 됩니다.", "meta");
+            if (!ar.HasCorner) Label(body, ar.IsRehearsal ? "가상 바닥을 클릭하거나 주황색 점을 기준 모서리로 선택하세요." : "평면도에서 가장 아래쪽 벽의 왼쪽 끝을 찾아, 실제 방의 같은 모서리 바닥에 + 표시를 맞추세요.", "meta");
+            else if (!ar.Aligned) Label(body, "첫 점에서 평면도의 위쪽 방향으로 30cm 이상 떨어진 바닥을 지정하세요.", "meta");
             if (ar.HasCorner) Action(body, "기준점 다시 지정", () => ar.ResetAlignment(), "text-action");
             Action(body, "방 치수 수정", EditRoomSetup, "text-action");
             arMain = Action(footer, ar.Aligned ? "외곽 확인 · 가구 표시" : ar.HasCorner ? "깊이 방향 벽 지정" : "기준 모서리 지정", () => {

@@ -51,7 +51,7 @@ public partial class RoomPrototype
     void Go(int next)
     {
         if (next == 1) screenHistory.Clear();
-        else if (next == 9) screenHistory.RemoveAll(value => value >= 6 && value <= 8);
+        else if (next == 9) screenHistory.RemoveAll(value => value == 13 || (value >= 6 && value <= 8));
         else if (next != screen) screenHistory.Add(screen);
         ShowScreen(next);
     }
@@ -65,6 +65,8 @@ public partial class RoomPrototype
     void ShowScreen(int next)
     {
         EndPreviewGesture();
+        if (next == 2 || next == 11) SelectRoomInput("plan");
+        if (next >= 14 && next <= 16) SelectRoomInput("manual");
         if (next < 6 || next > 8) { ar?.End(); if (screenCamera != null) screenCamera.enabled = true; }
         screen = next; message = ""; Draw();
     }
@@ -132,11 +134,38 @@ public partial class RoomPrototype
     void RoomInputChoice()
     {
         Label(body, "방을 어떻게 구성할까요?", "hero-title");
-        Text("도면을 불러오거나, 도면 없이 방 크기를 직접 입력할 수 있습니다.");
-        Action(body, "도면이 있어요", () => { data.roomInput = "plan"; if(HasAnalyzedPlan)data.d=data.w*data.floorplan.depth/data.floorplan.width; dirty = true; Go(11); }, "primary");
+        Action(body, "도면이 있어요", () => Go(11), "primary");
         Label(body, "도면 AI가 벽과 실내 영역을 분석해 3D 공간을 만듭니다.", "meta");
-        Action(body, "도면 없이 직접 만들기", () => { data.roomInput = "manual"; dirty = true; Go(2); }, "secondary");
-        Label(body, "방의 너비·깊이·높이를 입력해 시작합니다.", "meta");
+        Action(body, "도면 없이 직접 만들기", () => Go(14), "secondary");
+        Label(body, "방 모양을 고르고 벽, 문, 창문을 실제 방에 맞춰 옮깁니다.", "meta");
     }
-    void EditRoomSetup() => Go(data.roomInput == "plan" ? 11 : 2);
+    // Each input route keeps the last physical dimensions used for that room.
+    void SelectRoomInput(string mode)
+    {
+        if (data.roomInput == mode) return;
+        var current = new Vector3(data.w, data.d, data.h);
+        var next = data.alternateRoomSize;
+        if (next.x <= 0 || next.y <= 0 || next.z <= 0)
+            next = mode == "manual" ? new Vector3(4, 3, 2.4f) : current;
+        data.alternateRoomSize = current;
+        data.roomInput = mode;
+        data.w = next.x;
+        data.d = HasAnalyzedPlan ? data.w * data.floorplan.depth / data.floorplan.width : next.y;
+        data.h = next.z;
+        dirty = true;
+    }
+
+    void EditRoomSetup() => Go(data.roomInput == "plan" ? 11 : 14);
+
+    void FinishManualRoom()
+    {
+        top = false;
+        previewZoom = 1;
+        previewPan = Vector3.zero;
+        int editor = screenHistory.LastIndexOf(4);
+        if (editor >= 0) {
+            screenHistory.RemoveRange(editor, screenHistory.Count - editor);
+            ShowScreen(4);
+        } else Go(4);
+    }
 }

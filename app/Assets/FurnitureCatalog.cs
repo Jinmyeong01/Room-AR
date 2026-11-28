@@ -33,7 +33,8 @@ public partial class RoomPrototype {
             widthMm = f.registeredWidthMm, depthMm = f.registeredDepthMm, heightMm = f.registeredHeightMm,
             visualMesh = "registry", visualMeshSha256 = f.registeredMeshSha256 };
     }
-    bool showCatalog = true;
+    enum FurnitureSource { Catalog, Link, Basic }
+    FurnitureSource furnitureSource = FurnitureSource.Catalog;
     bool visualOnly = true;
     string catalogType = "의자";
     string productLink = "", linkResult = "", matchedLinkId;
@@ -55,8 +56,7 @@ public partial class RoomPrototype {
         data.furniture.Add(furniture); selected = data.furniture.Count - 1; dirty = true; Go(4);
     }
     void ProductLinkUI() {
-        AddRegistrySettings(body);
-        Label(body, "상품 링크로 찾기", "section-title");
+        Label(body, "상품 페이지 주소", "field-label");
         if (!string.IsNullOrEmpty(RoomRegistrySettings.BaseUrl)) { RegistryLinkUI(); return; }
         var input = new TextField { value = productLink, name = "product-link-input" };
         input.AddToClassList("input"); body.Add(input);
@@ -83,31 +83,33 @@ public partial class RoomPrototype {
             }
             Draw();
         }, "primary");
-        Label(body, "등록된 상품의 3D 모델을 불러옵니다.", "meta");
         resultBox = Box(body, "link-result");
         if (!string.IsNullOrEmpty(linkResult)) Label(resultBox, linkResult, "note");
         var matched = Product(matchedLinkId);
         if (matched != null) Action(resultBox, "이 상품을 제원 기반 기본 형상으로 배치", () => PlaceCatalogProduct(matched), "secondary");
     }
     void CatalogUI() {
-        ProductLinkUI();
-        Label(body,"제품 데이터베이스","section-title");
-        Text("3D 모델이 준비된 제품은 실제 생성한 경량 형상으로 배치합니다.");
-        Action(body, visualOnly ? "전체 제품 보기 · 기본 형상 포함" : "3D 모델이 준비된 제품만 보기", () => { visualOnly = !visualOnly; Draw(); }, "nav");
-        var categories = Box(body, "section-row");
+        var categories = Box(body, "catalog-categories");
         foreach (var kind in new[] { "의자", "책상", "침대", "옷장" }) {
-            Action(categories, kind == catalogType ? "✓ " + kind : kind, () => { catalogType = kind; Draw(); }, "nav");
+            Action(categories, kind, () => { catalogType = kind; Draw(); },
+                kind == catalogType ? "catalog-category active-category" : "catalog-category");
         }
-        foreach(var product in Products) {
+
+        var filterRow = Box(body, "catalog-filter");
+        Label(filterRow, "폭 × 깊이 × 높이", "catalog-unit");
+        Action(filterRow, visualOnly ? "기본 형상도 보기" : "3D 모델만 보기",
+            () => { visualOnly = !visualOnly; Draw(); }, "catalog-filter-action");
+
+        foreach (var product in Products) {
             if (product.type != catalogType || (visualOnly && !product.HasVisualMesh)) continue;
-            var button=Action(body,"",()=>PlaceCatalogProduct(product),"project-row");
-            Label(button,product.name,"row-title");
-            Label(button, product.HasVisualMesh ? "AI 3D 모델 · 경량 형상" : "제원 기반 기본 형상 · 3D 모델 미등록", "meta");
-            Label(button,$"{product.group} · {product.widthMm} × {product.depthMm} × {product.PlacementHeightMm} mm","meta");
-            if(product.type=="침대" && !product.HasVisualMesh) Label(button,"프레임 단독 치수","meta");
-            if(!string.IsNullOrEmpty(product.sizeNote)) Label(button,product.sizeNote,"meta");
-            if(!string.IsNullOrEmpty(product.geometryNote)) Label(button,product.geometryNote,"meta");
-            if(!string.IsNullOrEmpty(product.componentNote)) Label(button,product.componentNote,"meta");
+            var button = Action(body, "", () => PlaceCatalogProduct(product), "project-row product-choice");
+            Label(button, product.name, "row-title");
+            string size = $"{product.widthMm} × {product.depthMm} × {product.PlacementHeightMm} mm";
+            if (!product.HasVisualMesh)
+                size += product.type == "침대" ? " · 기본 형상 · 프레임 기준" : " · 기본 형상";
+            else if (product.PlacementHeightMm != product.heightMm)
+                size += product.type == "침대" ? " · 매트리스 포함 높이 추정" : " · 표시 높이 추정";
+            Label(button, size, "meta");
         }
     }
 }
