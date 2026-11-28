@@ -1,4 +1,4 @@
-"""Open the four prebuilt samples locally on a phone, using the same handoff as Unity."""
+"""Choose a model from the Unity furniture catalog and open it on a phone."""
 import argparse
 from base64 import b64encode
 import hashlib
@@ -11,7 +11,7 @@ from secrets import token_urlsafe
 import sys
 import threading
 import webbrowser
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +23,9 @@ from phone_ar import Handoffs, PhoneError, StandaloneHandler, current_phone_orig
 from phone_qr import qr_png
 
 PORT = 8766
+CATALOG_VERSION = 2
+# Previously printed links used the position of each item in the four-item demo.
+LEGACY_SAMPLE_IDS = {"0": "CHAIR-003", "1": "DESK-001", "2": "BED-003", "3": "WARDROBE-001"}
 STYLE = """*{box-sizing:border-box}body{margin:0;background:#f8f8f5;color:#163328;font:17px/1.55 system-ui,sans-serif}main{max-width:680px;margin:3vh auto;padding:16px 22px 48px}h1{font-size:1.7rem}h2{font-size:1.2rem;margin:0 0 6px}section{background:white;padding:18px;border:1px solid #d2d9d1;border-radius:12px;margin-top:14px}a{color:#16583e;text-underline-offset:3px;overflow-wrap:anywhere}a.action{display:inline-flex;align-items:center;padding:10px 15px;background:#196148;color:white;border-radius:8px;text-decoration:none;margin-top:8px}p{margin:8px 0}.code{width:180px;height:180px;display:block}code{overflow-wrap:anywhere}"""
 
 
@@ -34,38 +37,59 @@ def page(title, content):
 class SampleSessions:
     def __init__(self, handoffs):
         self.handoffs = handoffs
-        folder = ROOT / "server/demo_assets"
-        rows = json.loads((folder / "products.json").read_text())["products"]
-        self.records = []
+        resources = ROOT / "app/Assets/Resources"
+        rows = json.loads((resources / "FurnitureCatalog.json").read_text(encoding="utf-8"))["products"]
+        self.records = {}
         self.tokens = {}
         self.lock = threading.Lock()
         for row in rows:
-            snap = row["snapshot"]
-            raw = (folder / row["file"]).read_bytes()
-            if hashlib.sha256(raw).hexdigest() != row["sha256"]:
-                raise ValueError("실험 메시 파일을 확인해 주세요.")
-            self.records.append({k: snap[k] for k in ("name","widthMm","depthMm","heightMm")} | {"meshBase64":b64encode(raw).decode()})
+            mesh = row.get("visualMesh")
+            if not mesh:
+                continue
+            product_id = row["id"]
+            if product_id in self.records:
+                raise ValueError(f"중복된 가구 ID입니다: {product_id}")
+            raw = (resources / (mesh + ".bytes")).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != row["visualMeshSha256"]:
+                raise ValueError(f"{product_id}의 메시가 Unity 카탈로그와 일치하지 않습니다.")
+            record = {k: row[k] for k in ("id", "name", "type", "widthMm", "depthMm", "heightMm")}
+            if row.get("visualHeightMm", 0) > 0:
+                record["heightMm"] = row["visualHeightMm"]
+            record["meshBase64"] = b64encode(raw).decode("ascii")
+            self.records[product_id] = record
 
-    def token(self, index):
+    def token(self, product_id):
         with self.lock:
-            token = self.tokens.get(index)
+            token = self.tokens.get(product_id)
             if token:
                 try:
                     self.handoffs.get(token)
                     return token
                 except PhoneError:
                     pass
-            token = self.handoffs.create(self.records[index])
-            self.tokens[index] = token
+            token = self.handoffs.create(self.records[product_id])
+            self.tokens[product_id] = token
             return token
 
 
 def mobile(samples):
-    rows = []
-    for index, sample in enumerate(samples.records):
-        rows.append(f'<section><h2>{escape(sample["name"])}</h2><p>폭 {sample["widthMm"]} × 깊이 {sample["depthMm"]} × 높이 {sample["heightMm"]} mm</p>'
-                    f'<a class="action" href="/sample/{index}">이 가구를 내 방에 놓기</a></section>')
-    return page("카메라로 배치할 가구 선택", "<p>가구를 선택하고 휴대폰에서 카메라 AR을 여세요.</p>" + "".join(rows))
+    categories = {}
+    for sample in samples.records.values():
+        categories.setdefault(sample["type"], []).append(sample)
+    links, sections = [], []
+    for i, (category, products) in enumerate(categories.items()):
+        label = f"{escape(category)} {len(products)}종"
+        links.append(f'<a href="#category-{i}">{label}</a>')
+        cards = []
+        for product in products:
+            name = escape(product["name"])
+            href = "/sample/" + quote(product["id"], safe="")
+            cards.append(f'<article><h3>{name}</h3><p>폭 {product["widthMm"]} × 깊이 {product["depthMm"]} × 높이 {product["heightMm"]} mm</p>'
+                         f'<a class="action" href="{href}" aria-label="{name} AR로 보기">AR로 보기</a></article>')
+        sections.append(f'<section id="category-{i}"><h2>{label}</h2>{"".join(cards)}</section>')
+    content = (f'<p>총 {len(samples.records)}종 중 한 개를 선택해 실제 공간에 놓아 보세요.</p>'
+               + '<nav aria-label="가구 종류">' + " · ".join(links) + "</nav>" + "".join(sections))
+    return page("카메라로 배치할 가구 선택", content)
 
 
 def local_instructions(origin, port):
@@ -92,7 +116,8 @@ class SampleHandler(StandaloneHandler):
         path = urlsplit(self.path).path
         if self.command in ("GET","HEAD"):
             if path == "/api/samples/status":
-                self._json({"service":"room-ar-samples-v1","dynamicWifi":True})
+                self._json({"service":"room-ar-samples-v1", "dynamicWifi":True,
+                            "catalogVersion":CATALOG_VERSION, "modelCount":len(self.server.samples.records)})
                 return
             if path == "/":
                 self._send(200, "text/html; charset=utf-8", local_instructions(current_phone_origin(self.server), self.server.server_port))
@@ -100,10 +125,15 @@ class SampleHandler(StandaloneHandler):
             if path == "/samples":
                 self._send(200, "text/html; charset=utf-8", mobile(self.server.samples))
                 return
-            match = re.fullmatch(r"/sample/([0-9]{1,2})", path)
-            if match and int(match[1]) < len(self.server.samples.records):
+            match = re.fullmatch(r"/sample/([^/]+)", path)
+            if match:
+                key = unquote(match[1])
+                product_id = LEGACY_SAMPLE_IDS.get(key, key)
+                if product_id not in self.server.samples.records:
+                    self._json({"error":"카탈로그에 없는 가구입니다."}, 404)
+                    return
                 try:
-                    token = self.server.samples.token(int(match[1]))
+                    token = self.server.samples.token(product_id)
                 except PhoneError as error:
                     self._json({"error":str(error)},error.status)
                     return
@@ -125,7 +155,7 @@ def existing(port):
         with opener.open(f"http://127.0.0.1:{port}/api/samples/status", timeout=1) as response:
             info = json.load(response)
             if info.get("service") == "room-ar-samples-v1":
-                return "current" if info.get("dynamicWifi") else "legacy"
+                return "current" if info.get("catalogVersion") == CATALOG_VERSION else "legacy"
             return None
     except (OSError,ValueError):
         return False

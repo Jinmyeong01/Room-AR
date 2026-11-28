@@ -118,8 +118,59 @@ Label { white-space: normal; flex-shrink: 0; }
 .zoom-value { min-width: 34px; font-size: 11px; -unity-text-align: middle-center; margin-right: 3px; }
 .fit-view { flex-grow: 1; }
 .preview-hint { color: var(--muted); font-size: 11px; margin: 0 20px 4px; flex-shrink: 0; }
+.preview-hint.outside-room { color: #a32e32; -unity-font-style: bold; }
 .rotation-slider { min-height: 34px; margin-bottom: 8px; }
 .rotation-actions { flex-direction: row; margin-bottom: 16px; }
 .rotation-actions .preview-tool { flex-grow: 1; }
 
 .floorplan-image { height: 200px; min-height: 140px; flex-shrink: 0; background-color: #edf2ee; margin: 8px 0 12px; border-radius: 10px; }
+
+/* Furniture sources share one navigation row; categories filter the list below. */
+.add-sources { margin-bottom: 12px; }
+.add-sources .segment { flex-basis: 0; min-width: 0; min-height: 44px; padding: 6px 4px; font-size: 15px; }
+.catalog-categories { flex-direction: row; flex-shrink: 0; border-bottom-width: 1px; border-bottom-color: var(--line); }
+.catalog-category {
+    flex-grow: 1; flex-basis: 0; min-width: 0; min-height: 44px; margin: 0;
+    border-width: 0; border-radius: 0; background-color: transparent;
+    color: var(--muted); font-size: 15px; padding: 5px 2px;
+}
+.catalog-category.active-category { color: #155943; border-bottom-width: 2px; border-bottom-color: #155943; -unity-font-style: bold; }
+.catalog-filter { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.catalog-unit { color: var(--muted); font-size: 13px; }
+.catalog-filter-action { min-height: 44px; border-width: 0; margin: 0; padding: 6px 0 6px 8px; color: #155943; background-color: transparent; font-size: 14px; }
+.product-choice { min-height: 68px; flex-direction: column; align-items: stretch; justify-content: center; padding: 12px 2px; }
+.product-choice .row-title { font-size: 16px; margin-bottom: 4px; }
+.product-choice .meta { font-size: 14px; margin-bottom: 0; }
+
+/* Inline disclosures keep the preview visible while choosing a room or editing a piece. */
+.plan-placement-tools { align-items: stretch; margin-bottom: 6px; }
+.plan-placement-tools > .nav { min-height: 44px; margin: 0; padding: 4px 0 4px 8px; font-size: 14px; }
+.plan-room-field {
+    flex-grow: 1; flex-shrink: 1; min-width: 0; min-height: 44px; margin: 0 6px 0 0;
+    padding: 7px 26px 7px 12px; border-radius: 8px; font-size: 14px; -unity-text-align: middle-left;
+}
+.room-selector-arrow {
+    position: absolute; right: 12px; top: 50%; margin-top: -4px;
+    width: 7px; height: 7px; border-width: 0 2px 2px 0; border-color: #42735f; rotate: 45deg;
+}
+.plan-room-field.is-open .room-selector-arrow { margin-top: -1px; rotate: -135deg; }
+.plan-room-options { flex-direction: row; flex-wrap: wrap; margin: 0 0 6px; }
+.plan-room-option { min-height: 44px; margin: 0 5px 4px 0; padding: 6px 12px; border-radius: 8px; font-size: 14px; }
+.editor-details { flex-shrink: 0; border-top-width: 1px; border-bottom-width: 1px; border-color: var(--line); }
+.editor-details > .unity-foldout__toggle {
+    min-height: 44px; margin: 0; padding: 0 6px;
+    flex-direction: row; align-items: center; border-width: 1px; border-color: transparent; border-radius: 6px;
+}
+.editor-details > .unity-foldout__toggle:hover { background-color: var(--surface); }
+.editor-details > .unity-foldout__toggle:active { background-color: var(--line); }
+.editor-details > .unity-foldout__toggle:focus { border-color: #42735f; }
+.editor-details .unity-foldout__input { flex-grow: 1; flex-direction: row; align-items: center; }
+.editor-details .unity-foldout__toggle #unity-checkmark {
+    width: 8px; height: 8px; min-width: 8px; flex-shrink: 0; margin: 0 11px 0 2px;
+    background-image: none; background-color: transparent; border-width: 0 2px 2px 0;
+    border-color: #42735f; border-radius: 0; rotate: -45deg;
+}
+.editor-details .unity-foldout__toggle:checked #unity-checkmark { rotate: 45deg; }
+.editor-details .unity-foldout__text { font-size: 15px; color: var(--ink); -unity-font-style: bold; }
+.editor-details > .unity-foldout__content { margin-left: 0; padding: 4px 0 8px; }
+.editor-secondary-actions .nav { min-height: 44px; margin: 0; padding: 6px 4px; font-size: 14px; }

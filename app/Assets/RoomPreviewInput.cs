@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -17,6 +18,8 @@ public partial class RoomPrototype
     Vector3 previewPan;
     string previewProjectId;
     Label previewZoomLabel;
+    Label previewHint;
+    readonly HashSet<FurnitureData> outsidePreviewFurniture = new();
     Button rotateLeft, rotateRight;
     Slider rotationSlider;
 
@@ -58,7 +61,8 @@ public partial class RoomPrototype
         Action(tools, "전체 보기", ResetPreviewView, "preview-tool fit-view");
         rotateLeft = Action(tools, "−15°", () => RotateSelected(-15), "preview-tool");
         rotateRight = Action(tools, "+15°", () => RotateSelected(15), "preview-tool");
-        Label(parent, "가구 드래그 · 휠 확대 · 빈 곳 드래그로 화면 이동", "preview-hint");
+        previewHint = Label(parent, "", "preview-hint");
+        previewHint.name = "placement-boundary-hint";
         RefreshPreviewTools();
     }
 
@@ -68,12 +72,17 @@ public partial class RoomPrototype
             previewProjectId = data.projectId; previewZoom = 1; previewPan = Vector3.zero;
         }
         float span = Mathf.Max(data.w, data.d);
-        cam.transform.position = (top ? new Vector3(data.w / 2, span * 1.4f, data.d / 2)
-            : new Vector3(data.w * 1.4f, span, -data.d * .8f)) + previewPan;
+        bool manual = data.roomInput == "manual";
+        float centerY = manual && !top ? data.h * .5f : 0f;
+        var center = new Vector3(data.w / 2, centerY, data.d / 2) + previewPan;
+        var cameraOffset = top ? Vector3.up * (span * 1.4f + (manual ? data.h : 0f))
+            : new Vector3(data.w * .9f, span, -data.d * 1.3f);
+        if (manual && !top) cameraOffset += cameraOffset.normalized * data.h;
+        cam.transform.position = center + cameraOffset;
         // A fixed up vector keeps plan-view X right and Z up, even directly overhead.
-        cam.transform.LookAt(new Vector3(data.w / 2, 0, data.d / 2) + previewPan, top ? Vector3.forward : Vector3.up);
+        cam.transform.LookAt(center, top ? Vector3.forward : Vector3.up);
         cam.orthographic = true;
-        cam.orthographicSize = span * .8f / previewZoom;
+        cam.orthographicSize = (manual && !top ? Mathf.Max(span * .8f, data.h * .65f) : span * .8f) / previewZoom;
         cam.rect = new Rect(0, 0, 1, 1);
         RefreshPreviewTools();
     }
@@ -82,6 +91,14 @@ public partial class RoomPrototype
         if (previewZoomLabel != null) previewZoomLabel.text = Mathf.RoundToInt(previewZoom * 100) + "%";
         bool canRotate = SelectedFurniture != null && !SelectedFurniture.removed;
         rotateLeft?.SetEnabled(canRotate); rotateRight?.SetEnabled(canRotate);
+    }
+    void RefreshPlacementHint()
+    {
+        if (screen != 4 || previewHint == null) return;
+        int count = outsidePreviewFurniture.Count;
+        previewHint.EnableInClassList("outside-room", count > 0);
+        if (count > 0) previewHint.text = $"방 밖의 가구 {count}개 · 안으로 옮겨 주세요";
+        else previewHint.text = Application.isMobilePlatform ? "가구를 끌어 이동 · 빈 곳을 끌어 화면 이동" : "가구 드래그로 이동 · 휠로 확대·축소";
     }
     void ZoomPreview(float factor, Vector2? anchor = null)
     {
@@ -184,14 +201,22 @@ public partial class RoomPrototype
     }
     void OnApplicationFocus(bool focused) { if (!focused) EndPreviewGesture(); }
 
+    Color FurnitureTint(FurnitureData item)
+    {
+        if (outsidePreviewFurniture.Contains(item)) return new Color(.95f, .075f, .095f);
+        return item == SelectedFurniture ? new Color(.66f, .49f, .30f) : new Color(.55f, .57f, .53f);
+    }
+    void RefreshFurnitureTint(FurnitureData item, Transform model)
+    {
+        var color = FurnitureTint(item);
+        foreach (var renderer in model.GetComponentsInChildren<Renderer>())
+            FurnitureVisualMeshes.SetTint(renderer, color);
+    }
     void RefreshEditorSelection()
     {
         // Keep the preview element and pointer capture alive; only rebuild the controls.
-        for (int m = 0; m < models.Count; m++) {
-            var color = modelIndices[m] == selected ? new Color(.66f, .49f, .30f) : new Color(.55f, .57f, .53f);
-            foreach (var renderer in models[m].GetComponentsInChildren<Renderer>())
-                FurnitureVisualMeshes.ApplyMaterial(renderer, furnitureMaterial, color);
-        }
+        for (int m = 0; m < models.Count; m++)
+            RefreshFurnitureTint(data.furniture[modelIndices[m]], models[m].transform);
         body.Clear(); footer.Clear(); EditorForm(); RefreshPreviewTools();
     }
     void RotateSelected(float degrees)
@@ -208,6 +233,11 @@ public partial class RoomPrototype
         if (Mathf.Abs(f.x - x) < .00001f && Mathf.Abs(f.z - z) < .00001f && Mathf.Abs(Mathf.DeltaAngle(f.yaw, yaw)) < .00001f) return;
         f.x = x; f.z = z; f.yaw = yaw; dirty = true;
         model.localPosition = new Vector3(x, 0, z); model.localRotation = Quaternion.Euler(0, yaw, 0);
+        bool boundaryChanged = FurnitureInsideRoom(f) ? outsidePreviewFurniture.Remove(f) : outsidePreviewFurniture.Add(f);
+        if (boundaryChanged) {
+            RefreshFurnitureTint(f, model);
+            RefreshPlacementHint();
+        }
         SyncPoseFields(); body?.Q<RoomDiagram>()?.MarkDirtyRepaint();
     }
     void SyncPoseFields()

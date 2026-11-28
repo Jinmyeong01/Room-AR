@@ -1,0 +1,37 @@
+.manual-instruction {
+    font-size: 15px; color: #51645b; margin: 2px 0 14px;
+}
+.manual-shape-grid {
+    flex-direction: row; flex-wrap: wrap; justify-content: space-between;
+    flex-shrink: 0; margin-bottom: 8px;
+}
+.manual-shape {
+    width: 48%; height: 84px; min-height: 70px; flex-shrink: 0;
+    border-radius: 12px; border-width: 1px; border-color: #d4dfd7;
+    margin: 0 0 8px; padding: 0 4px 7px; background-image: none;
+    background-color: white; color: #3b4d43; font-size: 14px; -unity-text-align: lower-center;
+}
+.manual-shape.chosen { border-width: 2px; border-color: #155943; background-color: #edf5ed; color: #164837; -unity-font-style: bold; }
+.manual-shape:focus { border-color: #32735a; }
+.manual-shape:active { background-color: #e0ede4; }
+.manual-shape-icon { position: absolute; left: 12%; right: 12%; top: 8px; height: 43px; }
+.manual-plan-canvas {
+    height: 214px; min-height: 170px; flex-shrink: 0; overflow: hidden;
+    background-color: #edf2ed; border-width: 1px; border-color: #d5e0d7; border-radius: 12px;
+}
+.manual-dimension-tag {
+    position: absolute; height: 17px; font-size: 11px; color: #426253; white-space: nowrap;
+    -unity-text-align: middle-center; background-color: #edf2ed;
+}
+.manual-width-label { width: 64px; }
+.manual-depth-label { width: 42px; font-size: 10px; }
+.manual-readout { color: #2b4e3a; font-size: 14px; -unity-font-style: bold; margin: 9px 0 12px; }
+.manual-feedback { color: #904322; font-size: 13px; margin: 3px 0 8px; }
+.manual-measures { flex-direction: row; flex-shrink: 0; margin-right: -6px; }
+.manual-measure { flex-grow: 1; flex-basis: 0; min-width: 0; margin: 0 6px 8px 0; }
+.manual-measure .field-label { font-size: 12px; margin-bottom: 4px; }
+.manual-measure .unity-base-field__input { padding: 8px 7px; }
+.manual-open-tools { flex-direction: row; margin: 10px -6px 0 0; }
+.manual-open-tools .action { flex-grow: 1; flex-basis: 0; margin-right: 6px; margin-bottom: 3px; }
+.manual-detail-bar { flex-direction: row; align-items: center; justify-content: space-between; margin: 4px 0; }
+.manual-remove { min-height: 34px; padding: 4px 14px; margin: 0; font-size: 13px; color: #854b36; background-color: white; border-color: #dfcdc3; }

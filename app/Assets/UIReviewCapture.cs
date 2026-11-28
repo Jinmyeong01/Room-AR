@@ -49,7 +49,7 @@ public class UIReviewCapture : MonoBehaviour
         var editorScroll = editorBody.GetFirstAncestorOfType<ScrollView>();
         editorScroll.scrollOffset = new Vector2(0, 250);
         yield return Shot("04-editor-scrolled");
-        Set("sizeTab", true); Call("Draw"); yield return Shot("04-editor-size");
+        Set("furnitureDetailsExpanded", true); Set("sizeTab", true); Call("Draw"); yield return Shot("04-editor-size");
         var root = (VisualElement)Get("root");
         var widths = root.Query<FloatField>().ToList();
         widths[0].value = 1.5f;

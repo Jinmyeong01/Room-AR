@@ -131,7 +131,7 @@ public partial class RoomPrototype
             data.floorplan = result;
             data.selectedPlanRoom = result.rooms[0].id;
             data.planScaleConfirmed = false;
-            data.d = data.w * result.depth / result.width;
+            if (data.roomInput == "plan") data.d = data.w * result.depth / result.width;
             dirty = true;
             planAnalysisState = $"실내 영역 {result.rooms.Length}개를 만들었습니다. 실제 크기를 입력해 주세요.";
         } catch (OperationCanceledException) {
@@ -185,16 +185,54 @@ public partial class RoomPrototype
     }
     void PlanPlacementTools()
     {
-        Label(body,$"도면 AI · 실내 영역 {data.floorplan.rooms.Length}개 · "+(data.planScaleConfirmed?"입력 길이로 축척 적용":"실제 길이 확인 필요"),"meta");
-        Action(body,lowPlanWalls?"벽 전체 높이 보기":"벽 낮게 보기",()=>{lowPlanWalls=!lowPlanWalls;Draw();},"text-action");
-        Label(body,"가구를 추가할 공간", "field-label");
-        var choices=new ScrollView(ScrollViewMode.Horizontal);choices.AddToClassList("furniture-strip");body.Add(choices);
-        foreach(var room in data.floorplan.rooms) {
-            var r=room; Action(choices,(r.id==data.selectedPlanRoom?"✓ ":"")+r.label+" "+r.id.Substring(5),()=>{data.selectedPlanRoom=r.id;dirty=true;Draw();},"nav");
+        var row = Box(body, "section-row plan-placement-tools");
+        var rooms = data.floorplan.rooms;
+        var current = Array.Find(rooms, r => r.id == data.selectedPlanRoom) ?? rooms[0];
+        var selector = new Button { name = "placement-room", text = "배치할 방 · " + RoomDisplayName(current) };
+        selector.AddToClassList("action");
+        selector.AddToClassList("plan-room-field");
+        var arrow = new VisualElement { pickingMode = PickingMode.Ignore };
+        arrow.AddToClassList("room-selector-arrow");
+        selector.Add(arrow);
+        row.Add(selector);
+        Action(row, lowPlanWalls ? "벽 전체 높이 보기" : "벽 낮게 보기", () => { lowPlanWalls = !lowPlanWalls; Draw(); }, "nav");
+        var options = Box(body, "plan-room-options");
+        options.style.display = DisplayStyle.None;
+        void SetOpen(bool open) {
+            options.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+            selector.EnableInClassList("is-open", open);
         }
+        selector.clicked += () => SetOpen(options.style.display.value == DisplayStyle.None);
+        foreach (var room in rooms) {
+            var choice = Action(options, RoomDisplayName(room), () => {
+                if (data.selectedPlanRoom != room.id) {
+                    data.selectedPlanRoom = room.id;
+                    dirty = true;
+                    selector.text = "배치할 방 · " + RoomDisplayName(room);
+                    foreach (var option in options.Children())
+                        option.EnableInClassList("selected", option.name == "placement-room-" + room.id);
+                    Rebuild();
+                }
+                SetOpen(false);
+                selector.Focus();
+            }, "plan-room-option");
+            choice.name = "placement-room-" + room.id;
+            choice.EnableInClassList("selected", current.id == room.id);
+        }
+        if (!data.planScaleConfirmed) Label(body, "방 치수에서 도면의 실제 너비를 확인해 주세요.", "note");
+    }
+    static string RoomDisplayName(PlanRegion room)
+    {
+        string number = room.id.StartsWith("room-", StringComparison.Ordinal) ? room.id.Substring(5) : room.id;
+        return string.IsNullOrEmpty(room.label) ? number : room.label + " " + number;
     }
     void PlaceInPlanRoom(FurnitureData f)
     {
+        if (data.roomInput == "manual" && data.manualRoom != null && !ManualRoomGeometry.ContainsFurniture(data, f)) {
+            var inside = ManualRoomGeometry.InteriorPoint(data);
+            f.x = inside.x;
+            f.z = inside.y;
+        }
         if(!HasAnalyzedPlan)return;
         var region=Array.Find(data.floorplan.rooms,r=>r.id==data.selectedPlanRoom)??data.floorplan.rooms[0];
         f.x=region.anchorX*PlanScale;f.z=region.anchorZ*PlanScale;

@@ -49,10 +49,25 @@ public sealed partial class RoomARSession : MonoBehaviour
     float startedAt, lastFrameAt, roomWidth, roomDepth;
     InputAction positionAction, rotationAction, trackingAction;
 
-    public void Begin(float width, float depth)
+    Vector2[] roomBoundary;
+    Vector3 alignmentCorner;
+
+    void SetRoomBoundary(float width, float depth, Vector2[] perimeter)
+    {
+        roomWidth = width; roomDepth = depth;
+        roomBoundary = perimeter ?? new[] { Vector2.zero, new Vector2(width, 0), new Vector2(width, depth), new Vector2(0, depth) };
+        var corner = roomBoundary[0];
+        foreach (var point in roomBoundary) {
+            if (point.y < corner.y || (Mathf.Approximately(point.y, corner.y) && point.x < corner.x))
+                corner = point;
+        }
+        alignmentCorner = new Vector3(corner.x, 0, corner.y);
+    }
+
+    public void Begin(float width, float depth, Vector2[] perimeter = null)
     {
         if (Busy || Live) return;
-        roomWidth = width; roomDepth = depth;
+        SetRoomBoundary(width, depth, perimeter);
         PermissionDenied = false; Busy = true; generation++;
         startedAt = Time.realtimeSinceStartup;
         Status = "카메라 권한과 AR 지원을 확인하고 있습니다."; Changed?.Invoke();
@@ -260,12 +275,16 @@ public sealed partial class RoomARSession : MonoBehaviour
         if (!TryAlignment(placement.position, target.position, out var rotation)) {
             Status = "같은 바닥 높이에서 모서리와 30cm 이상 떨어진 점을 선택해 주세요."; Changed?.Invoke(); return;
         }
-        placement.rotation = rotation; placement.localScale = Vector3.one;
+        placement.SetPositionAndRotation(placement.position - rotation * alignmentCorner, rotation);
+        placement.localScale = Vector3.one;
         var guide = new GameObject("Room Boundary Guide"); guide.transform.SetParent(placement, false);
         outline = guide.AddComponent<LineRenderer>(); outline.useWorldSpace = false; outline.widthMultiplier = .015f;
         outline.sharedMaterial = Resources.Load<Material>("ARGuideMaterial");
-        outline.positionCount = 5;
-        outline.SetPositions(new[] { new Vector3(0,.01f,0), new Vector3(roomWidth,.01f,0), new Vector3(roomWidth,.01f,roomDepth), new Vector3(0,.01f,roomDepth), new Vector3(0,.01f,0) });
+        outline.positionCount = roomBoundary.Length + 1;
+        for (int i = 0; i < outline.positionCount; ++i) {
+            var point = roomBoundary[i % roomBoundary.Length];
+            outline.SetPosition(i, new Vector3(point.x, .01f, point.y));
+        }
         Aligned = true;
         Status = "방 외곽 가이드와 실제 벽을 비교해 주세요. 크기는 입력한 치수 그대로입니다.";
         Changed?.Invoke();
@@ -284,7 +303,7 @@ public sealed partial class RoomARSession : MonoBehaviour
         // Invalidate an in-flight anchor result too.
         generation++; Busy = false; Aligned = false; PlacementFeedback = null;
         ReleasePlacement();
-        if (IsRehearsal) SetRehearsalPoint(Vector3.zero);
+        if (IsRehearsal) SetRehearsalPoint(alignmentCorner);
         Status = "기준 모서리부터 다시 맞춰 주세요.";
         if (notify) Changed?.Invoke();
     }

@@ -7,12 +7,11 @@ public sealed partial class RoomARSession
     public bool IsRehearsal { get; private set; }
     Transform rehearsalMarker;
 
-    public void BeginRehearsal(float width, float depth)
+    public void BeginRehearsal(float width, float depth, Vector2[] perimeter = null)
     {
         if (Busy || Live) return;
         IsRehearsal = true;
-        roomWidth = width;
-        roomDepth = depth;
+        SetRoomBoundary(width, depth, perimeter);
         rig = new GameObject("AR rehearsal");
         cameraView = new GameObject("Rehearsal camera").AddComponent<Camera>();
         cameraView.transform.SetParent(rig.transform, false);
@@ -40,7 +39,7 @@ public sealed partial class RoomARSession
         float markerSize = Mathf.Max(.09f,span * .027f);
         rehearsalMarker.localScale = new Vector3(markerSize,.024f,markerSize);
         FloorCount = 1;
-        SetRehearsalPoint(Vector3.zero);
+        SetRehearsalPoint(alignmentCorner);
         Status = "가상 바닥을 클릭해 기준 모서리와 깊이 방향을 정하세요.";
         Changed?.Invoke();
     }

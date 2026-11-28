@@ -17,14 +17,21 @@ public partial class RoomPrototype
     void PhoneARHandoffUI()
     {
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
-        if (selected < 0 || selected >= data.furniture.Count || data.furniture[selected].removed)
-            selected = data.furniture.FindIndex(f => !f.removed);
-        if (selected < 0) {
+        bool layout = !singleFurnitureAR;
+        int count = data.furniture.FindAll(f => !f.removed).Count;
+        if (count == 0) {
             Label(body, "먼저 방에 가구를 추가한 뒤 AR로 확인을 눌러 주세요.", "note");
             return;
         }
-        var item = data.furniture[selected];
-        Label(body, item.name, "section-title");
+        FurnitureData item = null;
+        if (!layout) {
+            if (selected < 0 || selected >= data.furniture.Count || data.furniture[selected].removed)
+                selected = data.furniture.FindIndex(f => !f.removed);
+            item = data.furniture[selected];
+        }
+        Label(body, layout ? $"가구 배치 · {count}개" : item.name, "section-title");
+        if (layout)
+            Label(body, "바닥에 배치의 중심을 맞추세요. 가구 사이의 간격과 방향을 유지한 채 함께 움직입니다.", "meta");
         var note = Label(body, "휴대폰에서 열 수 있는 QR 코드를 준비하고 있습니다.", "note");
         var picture = new Image { scaleMode = ScaleMode.ScaleToFit, name = "phone-ar-qr" };
         picture.style.width = 204;
@@ -46,7 +53,7 @@ public partial class RoomPrototype
                 await EnsurePhoneRelay(token);
                 token.ThrowIfCancellationRequested();
                 // Rebuild has now populated the displayed model hierarchy, including custom furniture.
-                var request = new PhoneSubmission {
+                var request = layout ? PhoneLayoutSubmission() : new PhoneSubmission {
                     name = item.name, widthMm = Mathf.RoundToInt(item.w * 1000),
                     depthMm = Mathf.RoundToInt(item.d * 1000), heightMm = Mathf.RoundToInt(item.h * 1000),
                     meshBase64 = Convert.ToBase64String(PhoneMesh(item))
@@ -72,7 +79,8 @@ public partial class RoomPrototype
                     picture.style.display = DisplayStyle.Flex; note.text = text;
                 }
                 string wifiHint = reply.usbOnly ? "Mac의 Wi-Fi 주소가 없습니다. Android USB 포트 전달을 설정해 연결하거나 Wi-Fi를 연결한 뒤 다시 열어 주세요."
-                    : "이 Mac과 같은 Wi-Fi에서 휴대폰 카메라로 QR을 스캔하세요. 가구 한 개를 실제 크기로 표시합니다.";
+                    : "이 Mac과 같은 Wi-Fi에서 휴대폰 카메라로 QR을 스캔하세요. " +
+                      (layout ? "가구 배치 전체를 실제 크기로 표시합니다." : "가구 한 개를 실제 크기로 표시합니다.");
                 await ShowQR("/qr.png", wifiHint);
                 Action(links, "휴대폰 링크 복사", () => { GUIUtility.systemCopyBuffer = reply.url; note.text = "휴대폰에서 열 수 있는 주소를 복사했습니다."; }, "secondary");
                 var usb = new Foldout { text = "Android USB 연결", value = false }; links.Add(usb);
@@ -169,19 +177,71 @@ public partial class RoomPrototype
             return FurnitureVisualMeshes.ReadSource(product);
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
+        AppendPhoneModel(model, model, vertices, triangles);
+        return EncodePhoneMesh(vertices, triangles, Vector3.zero);
+    }
+
+    PhoneSubmission PhoneLayoutSubmission()
+    {
+        var vertices = new List<Vector3>();
+        var triangles = new List<int>();
+        int count = 0;
+        for (int i = 0; i < data.furniture.Count; i++) {
+            var item = data.furniture[i];
+            if (item.removed) continue;
+            if (count >= modelIndices.Count || modelIndices[count] != i || count >= models.Count || models[count] == null)
+                throw new InvalidDataException(item.name + "의 배치가 준비되지 않았습니다. 편집 화면에서 다시 시도해 주세요.");
+            Transform model = models[count].transform;
+            if (PlacedProduct(item)?.HasVisualMesh == true && model.Find("Visual mesh") == null)
+                throw new InvalidDataException(item.name + "의 3D 모델을 불러오지 못했습니다.");
+            AppendPhoneModel(model, world, vertices, triangles);
+            count++;
+        }
+        if (count == 0)
+            throw new InvalidDataException("방에 가구를 추가한 뒤 배치 전체를 확인해 주세요.");
+
+        var bounds = new Bounds(vertices[0], Vector3.zero);
+        foreach (var vertex in vertices) bounds.Encapsulate(vertex);
+        var size = bounds.size;
+        if (!(size.x >= .001f && size.x <= 100f && size.y >= .001f && size.y <= 100f && size.z >= .001f && size.z <= 100f))
+            throw new InvalidDataException("배치의 폭·깊이·높이가 휴대폰 AR의 지원 범위(1mm~100m)를 벗어났습니다.");
+        var pivot = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+        return new PhoneSubmission {
+            name = $"가구 배치 · {count}개",
+            widthMm = Mathf.RoundToInt(size.x * 1000), depthMm = Mathf.RoundToInt(size.z * 1000),
+            heightMm = Mathf.RoundToInt(size.y * 1000),
+            meshBase64 = Convert.ToBase64String(EncodePhoneMesh(vertices, triangles, pivot))
+        };
+    }
+
+    static void AppendPhoneModel(Transform model, Transform frame, List<Vector3> vertices, List<int> triangles)
+    {
+        int start = triangles.Count;
         foreach (var part in model.GetComponentsInChildren<MeshFilter>(true)) {
             var mesh = part.sharedMesh;
-            if (mesh == null) continue;
+            if (mesh == null || !mesh.isReadable)
+                throw new InvalidDataException(model.name + "의 메시를 읽지 못했습니다.");
+            var indices = mesh.triangles;
+            // Match the vertex and triangle limits accepted by the phone relay's RMV1 reader.
+            if (mesh.vertexCount > 500000 - vertices.Count || indices.Length > 3000000 - triangles.Count)
+                throw new InvalidDataException("휴대폰 AR로 보낼 모델이 너무 큽니다. 가구 수를 줄이거나 한 개를 선택해 주세요.");
             int first = vertices.Count;
-            var relative = model.worldToLocalMatrix * part.transform.localToWorldMatrix;
+            var relative = frame.worldToLocalMatrix * part.transform.localToWorldMatrix;
             foreach (var v in mesh.vertices) vertices.Add(relative.MultiplyPoint3x4(v));
-            foreach (int i in mesh.triangles) triangles.Add(first + i);
+            foreach (int i in indices) triangles.Add(first + i);
         }
-        if (triangles.Count == 0) throw new InvalidDataException("표시할 가구 메시가 없습니다.");
+        if (triangles.Count == start) throw new InvalidDataException(model.name + "에 표시할 가구 메시가 없습니다.");
+    }
+
+    static byte[] EncodePhoneMesh(List<Vector3> vertices, List<int> triangles, Vector3 pivot)
+    {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
         writer.Write(0x31564d52); writer.Write(vertices.Count); writer.Write(triangles.Count / 3);
-        foreach (var v in vertices) { writer.Write(v.x); writer.Write(v.y); writer.Write(v.z); }
+        foreach (var vertex in vertices) {
+            var v = vertex - pivot;
+            writer.Write(v.x); writer.Write(v.y); writer.Write(v.z);
+        }
         foreach (int i in triangles) writer.Write(i);
         return buffer.ToArray();
     }

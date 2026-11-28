@@ -75,10 +75,16 @@ public static class FurnitureVisualMeshes
     public static void ApplyMaterial(Renderer renderer, Material material, Color color)
     {
         renderer.sharedMaterial = material;
-        var properties = new MaterialPropertyBlock();
-        properties.SetColor("_BaseColor", color); // URP
-        properties.SetColor("_Color", color); // Built-in compatibility
-        renderer.SetPropertyBlock(properties);
+        SetTint(renderer, color);
+    }
+    static MaterialPropertyBlock tintProperties;
+    public static void SetTint(Renderer renderer, Color color)
+    {
+        tintProperties ??= new MaterialPropertyBlock();
+        renderer.GetPropertyBlock(tintProperties);
+        tintProperties.SetColor("_BaseColor", color); // URP
+        tintProperties.SetColor("_Color", color); // Built-in compatibility
+        renderer.SetPropertyBlock(tintProperties);
     }
     static void Release(UnityEngine.Object value)
     {

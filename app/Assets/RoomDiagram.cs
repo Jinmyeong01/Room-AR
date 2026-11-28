@@ -37,7 +37,28 @@ public sealed class RoomDiagram : VisualElement
             pen.ClosePath(); pen.Fill();
         }
         Color C(byte r,byte g,byte b) => new Color32(r,g,b,255);
-        if (!single) {
+        if (!single && room.roomInput != "plan" && room.manualRoom != null) {
+            var polygon = ManualRoomGeometry.Points(room);
+            var floor = System.Array.ConvertAll(polygon, v => P(v.x, v.y, 0));
+            Face(C(235,218,191), floor);
+            for (int i = 0; i < polygon.Length; ++i) {
+                var a = polygon[i];
+                var b = polygon[(i + 1) % polygon.Length];
+                if (b.y - a.y >= b.x - a.x) continue;
+                Face(C(192,211,198), P(a.x,a.y,0), P(b.x,b.y,0), P(b.x,b.y,wall), P(a.x,a.y,wall));
+            }
+            foreach (var opening in ManualRoomGeometry.Openings(room)) {
+                if (opening.wall < 0 || opening.wall >= polygon.Length) continue;
+                var a = polygon[opening.wall];
+                var b = polygon[(opening.wall + 1) % polygon.Length];
+                var middle = Vector2.Lerp(a, b, opening.t);
+                var half = (b-a).normalized * (opening.width * .5f);
+                pen.strokeColor = opening.kind == "door" ? C(145,95,57) : C(75,131,145);
+                pen.lineWidth = 2;
+                pen.BeginPath(); pen.MoveTo(P(middle.x-half.x,middle.y-half.y,0));
+                pen.LineTo(P(middle.x+half.x,middle.y+half.y,0)); pen.Stroke();
+            }
+        } else if (!single) {
             Face(C(204,218,206), P(0,0,0),P(w,0,0),P(w,0,wall),P(0,0,wall));
             Face(C(172,193,180), P(0,0,0),P(0,d,0),P(0,d,wall),P(0,0,wall));
             Face(C(235,218,191), P(0,0,0),P(w,0,0),P(w,d,0),P(0,d,0));
