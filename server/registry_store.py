@@ -92,6 +92,11 @@ def product_fields(data):
               "option": string(data.get("option", ""), "option", required=False)}
     if fields["type"] not in ("의자", "책상", "침대", "옷장"):
         raise ValueError("Unsupported category")
+    if "measurementSource" in data:
+        source_kind = data["measurementSource"]
+        if source_kind not in ("seller", "page", "spec", "snapshot"):
+            raise ValueError("치수 기준을 선택해 주세요.")
+        fields["measurementSource"] = source_kind
     for label in ("widthMm", "depthMm", "heightMm"):
         fields[label] = dimensions(data.get(label), label)
     fields["visualHeightMm"] = dimensions(data.get("visualHeightMm", 0), "visualHeightMm", 0)

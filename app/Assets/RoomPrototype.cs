@@ -13,6 +13,8 @@ public partial class RoomPrototype:MonoBehaviour {
  bool Save()
  {
   if(string.IsNullOrWhiteSpace(data.name)){message="프로젝트명을 입력하세요.";return false;}
+  EndPreviewGesture();
+  if(HasFurnitureOverlap()){PlacementNotice("겹친 가구를 빈자리로 옮긴 뒤 저장해 주세요.");return false;}
   int revision=data.layoutRevision;
   try {
    if(dirty)data.layoutRevision++;
@@ -32,10 +34,11 @@ public partial class RoomPrototype:MonoBehaviour {
  Material furnitureMaterial;
  void Rebuild()
  {
+  if (arDragPointer >= 0) EndARFurnitureDrag(arViewport);
   EndPreviewGesture();
   if(world==null)return;
   foreach(Transform child in world) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
-  models.Clear(); modelIndices.Clear(); outsidePreviewFurniture.Clear();
+  models.Clear(); modelIndices.Clear(); outsidePreviewFurniture.Clear(); previewRoomShell=null;
   bool singleAR=ShowingSingleFurniture && ar.HasSingleAnchor;
   bool showAR=singleAR || screen==8 && ARCanEdit;
   world.SetParent(showAR?ar.Placement:null,false);
@@ -45,7 +48,7 @@ public partial class RoomPrototype:MonoBehaviour {
   furnitureMaterial ??= Resources.Load<Material>("FurnitureMaterial");
   if(!showAR) {
    if(HasAnalyzedPlan)BuildAnalyzedPlan();
-   else if(data.roomInput=="manual") { if(preview!=null)ManualRoomView.Build(world,data,furnitureMaterial,top); }
+   else if(data.roomInput=="manual") { if(preview!=null)previewRoomShell=ManualRoomView.Build(world,data,furnitureMaterial); }
    else {Cube(world,new Vector3(data.w/2,-.06f,data.d/2),new Vector3(data.w,.1f,data.d),new Color(.78f,.76f,.70f));AddPlanSurface();}
   }
   for(int index=0;index<data.furniture.Count;index++) {
@@ -98,6 +101,13 @@ public partial class RoomPrototype:MonoBehaviour {
   var issues = new List<string>();
   foreach (var item in data.furniture)
    if (!item.removed && !FurnitureInsideRoom(item)) issues.Add(item.name + ": 방 경계 이탈");
+  foreach (var item in data.furniture) {
+   if (item.removed) continue;
+   var other = OverlappingNeighbor(item, new PlacementFootprint(item));
+   if (other == null) continue;
+   issues.Add("가구 겹침: " + item.name + " · " + other.name + " — 하나를 선택해 빈자리로 옮겨 주세요.");
+   break;
+  }
   issues.Add("형상·치수: AI 생성 메시 또는 기본 형상 / 추정 치수는 실측 확인 필요");
   issues.Add("부위 충돌·문·통로·착석 공간: 아직 자동 검사하지 않음");
   return string.Join("\n", issues);

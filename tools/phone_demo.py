@@ -19,11 +19,11 @@ HELPERS = ROOT / "app/Tools/phone-ar"
 sys.path.insert(0, str(ROOT / "server"))
 sys.path.insert(0, str(HELPERS))
 from android_usb import connect
-from phone_ar import Handoffs, PhoneError, StandaloneHandler, current_phone_origin
+from phone_ar import Handoffs, PhoneError, StandaloneHandler, credit_disclosure, current_phone_origin
 from phone_qr import qr_png
 
 PORT = 8766
-CATALOG_VERSION = 2
+CATALOG_VERSION = 3
 # Previously printed links used the position of each item in the four-item demo.
 LEGACY_SAMPLE_IDS = {"0": "CHAIR-003", "1": "DESK-001", "2": "BED-003", "3": "WARDROBE-001"}
 STYLE = """*{box-sizing:border-box}body{margin:0;background:#f8f8f5;color:#163328;font:17px/1.55 system-ui,sans-serif}main{max-width:680px;margin:3vh auto;padding:16px 22px 48px}h1{font-size:1.7rem}h2{font-size:1.2rem;margin:0 0 6px}section{background:white;padding:18px;border:1px solid #d2d9d1;border-radius:12px;margin-top:14px}a{color:#16583e;text-underline-offset:3px;overflow-wrap:anywhere}a.action{display:inline-flex;align-items:center;padding:10px 15px;background:#196148;color:white;border-radius:8px;text-decoration:none;margin-top:8px}p{margin:8px 0}.code{width:180px;height:180px;display:block}code{overflow-wrap:anywhere}"""
@@ -55,6 +55,7 @@ class SampleSessions:
             record = {k: row[k] for k in ("id", "name", "type", "widthMm", "depthMm", "heightMm")}
             if row.get("visualHeightMm", 0) > 0:
                 record["heightMm"] = row["visualHeightMm"]
+            record["modelCredit"] = row.get("modelCredit", "")
             record["meshBase64"] = b64encode(raw).decode("ascii")
             self.records[product_id] = record
 
@@ -85,7 +86,7 @@ def mobile(samples):
             name = escape(product["name"])
             href = "/sample/" + quote(product["id"], safe="")
             cards.append(f'<article><h3>{name}</h3><p>폭 {product["widthMm"]} × 깊이 {product["depthMm"]} × 높이 {product["heightMm"]} mm</p>'
-                         f'<a class="action" href="{href}" aria-label="{name} AR로 보기">AR로 보기</a></article>')
+                         f'<a class="action" href="{href}" aria-label="{name} AR로 보기">AR로 보기</a>{credit_disclosure(product["modelCredit"])}</article>')
         sections.append(f'<section id="category-{i}"><h2>{label}</h2>{"".join(cards)}</section>')
     content = (f'<p>총 {len(samples.records)}종 중 한 개를 선택해 실제 공간에 놓아 보세요.</p>'
                + '<nav aria-label="가구 종류">' + " · ".join(links) + "</nav>" + "".join(sections))
@@ -99,7 +100,7 @@ def local_instructions(origin, port):
         wifi = f'<img class="code" src="/qr/wifi" alt="휴대폰 Wi-Fi 연결 QR"><a href="{url}">{url}</a>'
     else:
         wifi = "<p>Mac을 Wi-Fi에 연결한 뒤 이 페이지를 새로고침해 주세요.</p>"
-    has_android_app = (ROOT / "server/Room-AR-Android.apk").is_file()
+    has_android_app = any((ROOT / "server" / name).is_file() for name in ("Room-AR-Camera-Demo.apk", "Room-AR-Android.apk"))
     wifi_title = "iPhone · Android Wi-Fi" if has_android_app else "iPhone · Wi-Fi"
     android_help = "<p><b>Android</b> · 같은 QR을 Chrome으로 열고 가구를 선택하세요. 첫 실행은 안내에 따라 전용 앱을 설치하고 가구 화면으로 돌아와 Android 카메라 AR을 여세요.</p>" if has_android_app else ""
     return page("휴대폰 카메라 AR", f"""

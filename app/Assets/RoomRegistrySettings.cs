@@ -62,7 +62,11 @@ public partial class RoomPrototype
         var address = new TextField("서버 주소") { value = RoomRegistrySettings.BaseUrl };
         address.AddToClassList("input");
         foldout.Add(address);
-        Label(foldout, "주소를 비워 두면 기기에 포함된 카탈로그를 사용합니다.", "meta");
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+        Label(foldout, "주소를 비워 두면 이 Mac에서 상품을 등록하고 번들 가구와 공개한 상품을 찾을 수 있습니다.", "meta");
+#else
+        Label(foldout, screen == SellerScreen ? "판매자 등록 서버의 HTTPS 주소를 입력하세요." : "주소를 비워 두면 기기에 포함된 카탈로그를 사용합니다.", "meta");
+#endif
         var feedback = Label(foldout, "", "note");
         Action(foldout, "주소 저장", () => {
             if (!RoomRegistrySettings.TrySetBaseUrl(address.value, out var error)) { feedback.text = error; return; }

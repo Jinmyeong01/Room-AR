@@ -6,7 +6,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 : "${ANDROID_BUILD_TOOLS:?Set ANDROID_BUILD_TOOLS to build-tools/35.0.0}"
 : "${ROOM_AR_KEYSTORE:?Set ROOM_AR_KEYSTORE outside the project}"
 : "${ROOM_AR_KEYSTORE_PASS:?Set ROOM_AR_KEYSTORE_PASS for alias roomar}"
-out=${1:-"$root/../server/Room-AR-Android.apk"}
+out=${1:-"$root/../server/Room-AR-Camera-Demo.apk"}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/assets" "$tmp/classes" "$tmp/dex"

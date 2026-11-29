@@ -6,6 +6,10 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Arrays;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public final class CompanionCheck {
     private static final String TOKEN="0123456789ABCDEFGHIJKLMNOPQRSTUV";
@@ -18,11 +22,29 @@ public final class CompanionCheck {
     public static void main(String[] args)throws Exception {
         byte[] mesh=Files.readAllBytes(Paths.get(args[0])),page=Files.readAllBytes(Paths.get(args[1]));
         byte[] meta="{\"name\":\"Desk\",\"widthMm\":1000,\"depthMm\":600,\"heightMm\":740}".getBytes(StandardCharsets.UTF_8);
+        JSONObject metadata=new JSONObject(new String(meta,StandardCharsets.UTF_8));
+        int triangles=ByteBuffer.wrap(mesh).order(ByteOrder.LITTLE_ENDIAN).getInt(8),firstCount=triangles/2;
+        JSONArray items=new JSONArray();
+        for(int i=0;i<2;i++) {
+            JSONObject desk=new JSONObject().put("name","Desk").put("firstTriangle",i==0?0:firstCount)
+                .put("triangleCount",i==0?firstCount:triangles-firstCount).put("x",i).put("z",0)
+                .put("width",1).put("depth",.6).put("yaw",0);
+            items.put(desk);
+        }
+        JSONArray rects=new JSONArray().put(new JSONObject().put("x",-3).put("z",-3).put("width",6).put("depth",6));
+        JSONObject layout=new JSONObject().put("items",items).put("floor",new JSONObject().put("rects",rects));
+        try {
+            items.getJSONObject(1).put("firstTriangle",0);
+            SessionData.checkedLayout(layout,triangles);
+            throw new AssertionError("accepted overlapping triangle slices");
+        } catch(IOException expected) {require(true,"reject overlapping triangle slices");}
+        items.getJSONObject(1).put("firstTriangle",firstCount);
+        final byte[] details=metadata.put("layout",layout).toString().getBytes(StandardCharsets.UTF_8);
         HttpServer mac=HttpServer.create(new InetSocketAddress(args[2],0),0);
         String prefix="/ar/"+TOKEN+"/";
         mac.createContext(prefix,req->{
             String path=req.getRequestURI().getPath();
-            byte[] b=path.equals(prefix+"details.json")?meta:path.equals(prefix+"mesh.rmv")?mesh:new byte[0];
+            byte[] b=path.equals(prefix+"details.json")?details:path.equals(prefix+"mesh.rmv")?mesh:new byte[0];
             req.sendResponseHeaders(b.length>0?200:404,b.length);
             try(OutputStream out=req.getResponseBody()){out.write(b);}
         });
@@ -39,7 +61,13 @@ public final class CompanionCheck {
                 URL url=new URL(local.url());
                 require(url.getHost().equals("127.0.0.1")&&Arrays.equals(page,get(url)),"WebXR page from trusted bundled asset on loopback");
                 require(Arrays.equals(get(new URL(url,"mesh.rmv")),mesh),"local selected model matches source");
-                require(new String(get(new URL(url,"details.json")),StandardCharsets.UTF_8).contains("1000"),"physical dimensions served");
+                JSONObject served=new JSONObject(new String(get(new URL(url,"details.json")),StandardCharsets.UTF_8));
+                require(served.getInt("widthMm")==1000,"physical dimensions served");
+                JSONArray received=served.getJSONObject("layout").getJSONArray("items");
+                require(received.length()==2 && received.getJSONObject(0).getString("name").equals(received.getJSONObject(1).getString("name"))
+                    && received.getJSONObject(1).getInt("firstTriangle")==firstCount
+                    && served.getJSONObject("layout").getJSONObject("floor").getJSONArray("rects").length()==1,
+                    "linked duplicate instance ranges, poses and floor reach the phone's viewer");
                 boolean rejected=false;try{get(new URL(url,"../../other/mesh.rmv"));}catch(FileNotFoundException expected){rejected=true;}
                 require(rejected,"other session URL rejected");
             }

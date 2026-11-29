@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 [Serializable] public class CatalogItem {
     public string id, name, type, group, componentNote, source, image;
     public string visualMesh, visualMeshSha256, visualMeshVersion, geometryNote, sizeNote;
-    public string option, meshUrl;
+    public string option, meshUrl, modelCredit;
     public int visualHeightMm;
     public int widthMm, depthMm, heightMm, seatMm, seatWidthMm, seatDepthMm, topMm, legMm, drawerWidthMm, drawerDepthMm, drawerHeightMm;
     public bool HasVisualMesh => !string.IsNullOrEmpty(visualMesh);
@@ -49,15 +49,10 @@ public partial class RoomPrototype {
         }
         return found;
     }
-    void PlaceCatalogProduct(CatalogItem product) {
-        var furniture = product.Place();
-        furniture.x = data.w * .5f; furniture.z = data.d * .5f;
-        PlaceInPlanRoom(furniture);
-        data.furniture.Add(furniture); selected = data.furniture.Count - 1; dirty = true; Go(4);
-    }
+    void PlaceCatalogProduct(CatalogItem product) => AddPlacedFurniture(product.Place());
     void ProductLinkUI() {
         Label(body, "상품 페이지 주소", "field-label");
-        if (!string.IsNullOrEmpty(RoomRegistrySettings.BaseUrl)) { RegistryLinkUI(); return; }
+        if (UseSellerRegistry) { RegistryLinkUI(); return; }
         var input = new TextField { value = productLink, name = "product-link-input" };
         input.AddToClassList("input"); body.Add(input);
         VisualElement resultBox = null;
@@ -109,8 +104,20 @@ public partial class RoomPrototype {
                 size += product.type == "침대" ? " · 기본 형상 · 프레임 기준" : " · 기본 형상";
             else if (product.PlacementHeightMm != product.heightMm)
                 size += product.type == "침대" ? " · 매트리스 포함 높이 추정" : " · 표시 높이 추정";
+            if (!string.IsNullOrEmpty(product.modelCredit))
+                size += " · 공개 디자인 · 설계 치수";
             Label(button, size, "meta");
         }
+        var credits = new Foldout { text = "공개 디자인의 출처와 이용 조건", value = false };
+        body.Add(credits);
+        credits.RegisterValueChangedCallback(change => {
+            if (!change.newValue || credits.contentContainer.childCount > 0) return;
+            foreach (var product in Products) {
+                if (product.type != catalogType || string.IsNullOrEmpty(product.modelCredit)) continue;
+                Label(credits, product.name, "field-label");
+                Label(credits, product.modelCredit, "note");
+            }
+        });
     }
 }
 

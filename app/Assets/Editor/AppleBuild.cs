@@ -64,7 +64,6 @@ public static class AppleBuild
         PlayerSettings.productName = "Room AR Prototype";
         PlayerSettings.bundleVersion = "0.3.1";
         PlayerSettings.iOS.buildNumber = "3";
-        PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
         var report = BuildPipeline.BuildPlayer(new[] { "Assets/Prototype.unity" }, "Builds/iOS-0.3.1", BuildTarget.iOS, BuildOptions.Development);
         if (report.summary.result != BuildResult.Succeeded) throw new Exception("iOS export failed: " + report.summary.result);
     }

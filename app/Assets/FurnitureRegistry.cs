@@ -15,9 +15,13 @@ public partial class RoomPrototype
         AllowAutoRedirect = false, UseCookies = false
     });
 
-    static async Task<byte[]> RegistryBytes(string endpoint, string route, string payload, int limit, CancellationToken token)
+    async Task<byte[]> RegistryBytes(string endpoint, string route, string payload, int limit, CancellationToken token)
     {
-        if (!RoomRegistrySettings.IsValid(endpoint)) throw new InvalidDataException("서버 연결 설정에서 주소를 확인해 주세요.");
+        bool allowed = RoomRegistrySettings.IsValid(endpoint);
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+        allowed |= !string.IsNullOrEmpty(localSellerUrl) && endpoint == localSellerUrl;
+#endif
+        if (!allowed) throw new InvalidDataException("서버 연결 설정에서 주소를 확인해 주세요.");
         using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, endpoint.TrimEnd('/') + route);
         if (payload != null) request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
         using var response = await registryClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -106,11 +110,21 @@ public partial class RoomPrototype
                 (uri.Scheme != "https" && uri.Scheme != "http") || uri.UserInfo.Length != 0)
                 throw new InvalidDataException("상품 페이지 링크를 입력해 주세요.");
             results.Clear(); Label(results, "등록 상품을 찾고 있습니다.", "meta");
+            endpoint = await SellerEndpoint(token);
+            token.ThrowIfCancellationRequested();
             var bytes = await RegistryBytes(endpoint, "/api/products/resolve?url=" + Uri.EscapeDataString(url), null, 1024 * 1024, token);
             token.ThrowIfCancellationRequested();
             var result = JsonUtility.FromJson<RegistryResult>(Encoding.UTF8.GetString(bytes));
             results.Clear();
             if (result?.status == "unregistered") {
+                if (string.IsNullOrEmpty(RoomRegistrySettings.BaseUrl)) {
+                    var bundled = ProductFromLink(url);
+                    if (bundled != null && bundled.HasVisualMesh) { PlaceCatalogProduct(bundled); return; }
+                    if (bundled != null) {
+                        Action(results, "이 상품을 제원 기반 기본 형상으로 배치", () => PlaceCatalogProduct(bundled));
+                        return;
+                    }
+                }
                 Label(results, "등록된 모델이 없습니다.", "note");
                 Action(results, "판매자 등록 요청", () => Run(async requestToken => {
                     results.Clear(); Label(results, "등록 요청을 접수하고 있습니다.", "meta");

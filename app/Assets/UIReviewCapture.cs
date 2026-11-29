@@ -37,7 +37,7 @@ public class UIReviewCapture : MonoBehaviour
         uiTexture = new RenderTexture(Screen.width, Screen.height, 24);
         uiTexture.Create();
         app.GetComponent<UIDocument>().panelSettings.targetTexture = uiTexture;
-        yield return Shot("01-projects");
+        Call("Go", 1); yield return Shot("01-projects");
         var data = new RoomData { name = "나의 작업실" };
         data.furniture.Add(new FurnitureData());
         data.furniture.Add(new FurnitureData { name = "의자", type = "의자", w = .5f, d = .5f, h = .85f, x = 1, z = 1.8f });

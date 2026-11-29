@@ -5,6 +5,8 @@ import java.net.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.*;
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 final class SessionData {
@@ -29,15 +31,70 @@ final class SessionData {
     }
     static SessionData load(String link) throws Exception {
         String base=base(link);
-        JSONObject info=new JSONObject(new String(fetch(base+"details.json",16_384),StandardCharsets.UTF_8));
+        JSONObject info=new JSONObject(new String(fetch(base+"details.json",4*1024*1024),StandardCharsets.UTF_8));
         JSONObject clean=new JSONObject();
         String name=info.getString("name"); if(name.length()>512)throw new IOException("가구 이름이 너무 깁니다.");
         clean.put("name",name);
+        if(info.has("modelCredit")){
+            String credit=info.getString("modelCredit");
+            if(credit.length()>32_768)throw new IOException("모델 출처 정보가 너무 깁니다.");
+            clean.put("modelCredit",credit);
+        }
         for(String k:new String[]{"widthMm","heightMm","depthMm"}){
             int n=info.getInt(k); if(n<1||n>100_000)throw new IOException("가구 제원을 확인해 주세요."); clean.put(k,n);
         }
         byte[] mesh=fetch(base+"mesh.rmv",MAX_MESH); checkMesh(mesh);
+        if (info.has("layout")) {
+            int triangles=ByteBuffer.wrap(mesh).order(ByteOrder.LITTLE_ENDIAN).getInt(8);
+            clean.put("layout", checkedLayout(info.getJSONObject("layout"),triangles));
+        }
         return new SessionData(clean.toString().getBytes(StandardCharsets.UTF_8),mesh);
+    }
+    private static double number(JSONObject source,String key,double min,double max) throws JSONException,IOException {
+        Object field=source.get(key);
+        if (!(field instanceof Number)) throw new IOException("잘못된 배치 치수입니다.");
+        double value=((Number)field).doubleValue();
+        if (!Double.isFinite(value) || value<min || value>max) throw new IOException("배치 치수를 확인해 주세요.");
+        return value;
+    }
+    private static JSONObject point(JSONObject source,int maxSize) throws JSONException,IOException {
+        JSONObject out=new JSONObject();
+        out.put("x",number(source,"x",-200,200));
+        out.put("z",number(source,"z",-200,200));
+        if (maxSize>0) {
+            out.put("width",number(source,"width",Double.MIN_VALUE,maxSize));
+            out.put("depth",number(source,"depth",Double.MIN_VALUE,maxSize));
+        }
+        return out;
+    }
+    static JSONObject checkedLayout(JSONObject layout,int triangles) throws JSONException,IOException {
+        JSONArray items=layout.getJSONArray("items"),cleanItems=new JSONArray();
+        if(items.length()<2||items.length()>512)throw new IOException("배치 가구 수를 확인해 주세요.");
+        int first=0;
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.getJSONObject(i),clean=point(item,100);
+            String label=item.getString("name");
+            if(label.trim().isEmpty()||label.codePointCount(0,label.length())>240)
+                throw new IOException("배치 가구 이름을 확인해 주세요.");
+            double index=number(item,"firstTriangle",0,triangles);
+            double count=number(item,"triangleCount",1,triangles);
+            if(first!=index||count!=Math.rint(count)||count>triangles-first)
+                throw new IOException("배치 가구 메시의 범위를 확인해 주세요.");
+            clean.put("name",label).put("firstTriangle",first).put("triangleCount",(int)count)
+                 .put("yaw", number(item,"yaw",0,360));
+            first+=(int)count;
+            cleanItems.put(clean);
+        }
+        if(first!=triangles)throw new IOException("배치 메시가 완전하지 않습니다.");
+        JSONObject floor=layout.getJSONObject("floor");
+        boolean rects=floor.has("rects");
+        if(rects==floor.has("outline"))throw new IOException("바닥 형식을 확인해 주세요.");
+        String key=rects?"rects":"outline";
+        JSONArray shape=floor.getJSONArray(key),cleanShape=new JSONArray();
+        if(shape.length()<(rects?1:3)||shape.length()>(rects?16384:256))
+            throw new IOException("바닥 형상 크기를 확인해 주세요.");
+        for(int i=0;i<shape.length();i++)cleanShape.put(point(shape.getJSONObject(i),rects?200:0));
+        return new JSONObject().put("items",cleanItems).put("floor",new JSONObject().put(key,cleanShape));
     }
     static void checkMesh(byte[] mesh) throws IOException {
         if(mesh.length<12) throw new IOException("가구 모델이 비어 있습니다.");

@@ -12,7 +12,7 @@ using UnityEngine.UIElements;
 public partial class RoomPrototype
 {
     [Serializable] class PlanRuntimeConfig { public string python, modelDir; }
-    bool planAnalyzing, planCancel, lowPlanWalls;
+    bool planAnalyzing, planCancel;
     string planAnalysisState = "";
     System.Diagnostics.Process planProcess;
     CancellationTokenSource remotePlanCancel;
@@ -161,6 +161,19 @@ public partial class RoomPrototype
         } catch { Label(parent,"분석 미리보기를 읽지 못했습니다.","note"); }
     }
 
+    // Keep view choices for this session when switching between saved projects.
+    // Legacy rooms without an ID use the current in-memory room as their key.
+    readonly Dictionary<object, bool> planWallViews = new();
+    object WallViewKey => string.IsNullOrEmpty(data.projectId) ? (object)data : data.projectId;
+    bool ShowLowPlanWalls => planWallViews.TryGetValue(WallViewKey, out bool low)
+        ? low : data.furniture.Exists(item => !item.removed);
+
+    void TogglePlanWalls()
+    {
+        planWallViews[WallViewKey] = !ShowLowPlanWalls;
+        Draw();
+    }
+
     void BuildAnalyzedPlan()
     {
         if(!HasAnalyzedPlan)return;
@@ -177,7 +190,7 @@ public partial class RoomPrototype
             g.transform.localScale=new Vector3(PlanScale,height,PlanScale);g.AddComponent<MeshFilter>().sharedMesh=mesh;
             FurnitureVisualMeshes.ApplyMaterial(g.AddComponent<MeshRenderer>(),furnitureMaterial,color);
         }
-        Attach("AI walls",wallPlanMesh,0,lowPlanWalls?.25f:data.h,new Color(.77f,.79f,.77f));
+        Attach("AI walls",wallPlanMesh,0,ShowLowPlanWalls ? Mathf.Min(.25f, data.h) : data.h,new Color(.77f,.79f,.77f));
         for(int i=0;i<p.rooms.Length;i++) {
             var r=p.rooms[i];var color=r.id==data.selectedPlanRoom?new Color(.72f,.83f,.76f):Color.Lerp(new Color(.82f,.79f,.70f),new Color(.73f,.80f,.83f),(i%4)/3f);
             Attach("AI room "+r.id,roomPlanMeshes[i],-.04f,.04f,color);
@@ -195,7 +208,7 @@ public partial class RoomPrototype
         arrow.AddToClassList("room-selector-arrow");
         selector.Add(arrow);
         row.Add(selector);
-        Action(row, lowPlanWalls ? "벽 전체 높이 보기" : "벽 낮게 보기", () => { lowPlanWalls = !lowPlanWalls; Draw(); }, "nav");
+        Action(row, ShowLowPlanWalls ? "벽 전체 높이 보기" : "벽 낮게 보기", TogglePlanWalls, "nav");
         var options = Box(body, "plan-room-options");
         options.style.display = DisplayStyle.None;
         void SetOpen(bool open) {
@@ -226,23 +239,13 @@ public partial class RoomPrototype
         string number = room.id.StartsWith("room-", StringComparison.Ordinal) ? room.id.Substring(5) : room.id;
         return string.IsNullOrEmpty(room.label) ? number : room.label + " " + number;
     }
-    void PlaceInPlanRoom(FurnitureData f)
-    {
-        if (data.roomInput == "manual" && data.manualRoom != null && !ManualRoomGeometry.ContainsFurniture(data, f)) {
-            var inside = ManualRoomGeometry.InteriorPoint(data);
-            f.x = inside.x;
-            f.z = inside.y;
-        }
-        if(!HasAnalyzedPlan)return;
-        var region=Array.Find(data.floorplan.rooms,r=>r.id==data.selectedPlanRoom)??data.floorplan.rooms[0];
-        f.x=region.anchorX*PlanScale;f.z=region.anchorZ*PlanScale;
-    }
     void ReleaseAnalyzedPlanMeshes() {
         if(wallPlanMesh!=null)Destroy(wallPlanMesh);wallPlanMesh=null;
         foreach(var mesh in roomPlanMeshes)if(mesh!=null)Destroy(mesh);
         roomPlanMeshes.Clear();renderedPlan=null;
     }
     void ReleaseAnalyzedPlanAssets() {
+        placementFloor = null;
         ReleaseAnalyzedPlanMeshes();if(analyzedPlanTexture!=null)Destroy(analyzedPlanTexture);analyzedPlanTexture=null;loadedAnalysisPreview=null;
     }
 }

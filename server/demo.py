@@ -28,7 +28,7 @@ def main():
     parser.add_argument("--public-base-url", help="LAN origin to advertise when several interfaces are active")
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--db",type=Path,default=Path(__file__).parent/".local/demo.sqlite3")
-    parser.add_argument("--open",action="store_true",help="Open the seller dashboard in your browser")
+    parser.add_argument("--open",action="store_true",help="Open role selection in your browser")
     args=parser.parse_args()
     key=os.environ.get("ROOM_AR_SELLER_TOKEN") or secrets.token_urlsafe(32)
     if len(key)<16:parser.error("Use a seller key of at least 16 characters")
@@ -40,7 +40,7 @@ def main():
     if args.lan:
         origin = current_phone_origin(server)
         print("휴대폰 구매자 화면  "+origin+"/buyer" if origin else "Mac과 휴대폰을 같은 Wi-Fi에 연결해 주세요.",flush=True)
-    if args.open:webbrowser.open(f"http://127.0.0.1:{args.port}/seller")
+    if args.open:webbrowser.open(f"http://127.0.0.1:{args.port}/")
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:server.server_close()

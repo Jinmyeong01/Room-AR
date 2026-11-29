@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>내 방에 가구 놓기 · Room-AR</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#f6f7f2;color:#19372b;font:16px/1.5 system-ui,sans-serif}main{max-width:30rem;margin:10vh auto;padding:24px}h1{font-size:1.7rem}button{padding:.85rem 1.2rem;border:0;border-radius:12px;background:#155a42;color:white;font:inherit;cursor:pointer}button:disabled{opacity:.55}#hud{position:absolute;bottom:6%;left:4%;right:4%;color:white;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.5rem}#hint{background:#172d24dc;border-radius:10px;padding:.6rem 1rem}#usb{overflow-wrap:anywhere}code{user-select:all}canvas{display:none}[hidden]{display:none!important}</style>
-<main><p>Room-AR</p><h1 id="name">내 방에 가구 놓기</h1><p id="dims"></p><p id="message" role="status">가구와 카메라 AR 지원 여부를 확인하고 있습니다.</p><button id="start" disabled>카메라 켜고 바닥에 놓기</button><p id="usb" hidden></p></main>
-<div id="hud" hidden><span id="hint">바닥을 천천히 비춰 주세요.</span><button id="rotate" hidden>45° 회전</button><button id="end">종료</button></div>
+<style>*{box-sizing:border-box}body{margin:0;background:#f6f7f2;color:#19372b;font:16px/1.5 system-ui,sans-serif}main{max-width:30rem;margin:10vh auto;padding:24px}h1{font-size:1.7rem}button{padding:.85rem 1.2rem;border:0;border-radius:12px;background:#155a42;color:white;font:inherit;cursor:pointer}button:disabled{opacity:.55}#hud{position:absolute;bottom:6%;left:4%;right:4%;color:white;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.5rem}#hint{background:#172d24dc;border-radius:10px;padding:.6rem 1rem}#usb{overflow-wrap:anywhere}code{user-select:all}canvas{display:none}#orientation-options{margin:1rem 0}select{padding:.55rem;font:inherit;border:1px solid #71867b;border-radius:8px}#orientation-info{font-size:.9rem}#orientation-feedback:not(:empty){background:#172d24dc;padding:.4rem .7rem;border-radius:8px}html:fullscreen{background:#f6f7f2}@media(orientation:landscape){main{margin:0 auto}#hud{bottom:max(6px,env(safe-area-inset-bottom));left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right))}#hud button{padding:.5rem .8rem}}#item-tools{display:flex;align-items:center;justify-content:center;gap:.35rem;flex-wrap:wrap}#item-list{display:flex;flex-flow:column;max-width:min(90vw,32rem);max-height:34vh;overflow:auto;padding:.4rem;background:#192e28;border-radius:12px}#item-list button{text-align:start;white-space:normal;background:transparent}#item-list button[aria-pressed="true"]{background:#155a42}#hint[role="status"]{max-width:min(90vw,36rem)}[hidden]{display:none!important}</style>
+<main><p>Room-AR</p><h1 id="name">내 방에 가구 놓기</h1><p id="dims"></p><details id="credits" hidden><summary>공개 디자인 출처와 이용 조건</summary><small id="model-credit" style="overflow-wrap:anywhere"></small></details><p id="message" role="status">가구와 카메라 AR 지원 여부를 확인하고 있습니다.</p><div id="orientation-options" hidden><label for="camera-direction">카메라 화면 방향</label> <select id="camera-direction"><option value="auto">기기 방향 따르기</option><option value="portrait">세로 보기</option><option value="landscape">가로 보기</option></select><p id="orientation-info" role="status"></p></div><button id="start" disabled>카메라 켜고 바닥에 놓기</button><p id="usb" hidden></p></main>
+<div id="hud" hidden><span id="hint" role="status">바닥을 천천히 비춰 주세요.</span><div id="item-tools" hidden><button id="choose-item" aria-controls="item-list" aria-expanded="false">편집 대상 · 배치 전체</button><div id="item-list" role="group" aria-label="편집할 가구" hidden></div><button id="move-item">위치 옮기기</button><button id="cancel-move" hidden>취소</button></div><button id="rotate" hidden>45° 회전</button><button id="turn" aria-label="카메라 화면 방향 전환">화면 방향 전환</button><button id="end">종료</button><span id="orientation-feedback" role="status"></span></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -32,50 +32,295 @@ function initGL(){
  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
 }
 function multiply(a,b){const m=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)m[c*4+r]+=a[k*4+r]*b[c*4+k];return m;}
-function draw(obj,pose,yaw,color){
+function draw(obj,pose,yaw,color,first=0,count=obj.count){
  for(const k of ['p','n']){gl.bindBuffer(gl.ARRAY_BUFFER,obj[k]);gl.enableVertexAttribArray(locations[k]);gl.vertexAttribPointer(locations[k],3,gl.FLOAT,false,0,0);}
- gl.uniformMatrix4fv(locations.pose,false,pose);gl.uniform1f(locations.yaw,yaw);gl.uniform3fv(locations.color,color);gl.drawArrays(obj.mode,0,obj.count);
+ gl.uniformMatrix4fv(locations.pose,false,pose);gl.uniform1f(locations.yaw,yaw);gl.uniform3fv(locations.color,color);gl.drawArrays(obj.mode,first,count);
 }
-function place(){
- if(!target)return;
+let layout=null,edited=[],selectedItem=-1,moving=false,proposal=null,tracking=false;
+const ordinary=[.78,.74,.67],selectedColor=[.32,.85,.67],invalidColor=[1,.18,.14];
+
+function checkedLayout(value,triangles){
+ if(!value)return null;
+ const bad=()=>{throw Error('배치 편집 정보를 확인할 수 없습니다. Mac에서 QR을 다시 열어 주세요.');};
+ const coordinate=n=>Number.isFinite(n)&&Math.abs(n)<=200;
+ const dimension=n=>Number.isFinite(n)&&n>0&&n<=100;
+ if(!Array.isArray(value.items)||value.items.length<2||value.items.length>512)bad();
+ let first=0;
+ const counts=new Map(),numbers=new Map();
+ for(const item of value.items){
+  if(!item||typeof item.name!=='string'||!item.name.trim()||Array.from(item.name).length>240||
+     item.firstTriangle!==first||!Number.isSafeInteger(item.triangleCount)||item.triangleCount<1||
+     !coordinate(item.x)||!coordinate(item.z)||!Number.isFinite(item.yaw)||!dimension(item.width)||!dimension(item.depth))bad();
+  first+=item.triangleCount;counts.set(item.name,(counts.get(item.name)||0)+1);
+ }
+ if(first!==triangles||!value.floor)bad();
+ const floor=value.floor;
+ if(Array.isArray(floor.outline)&&floor.outline.length>=3&&floor.outline.length<=256&&!floor.rects){
+  if(!floor.outline.every(p=>p&&coordinate(p.x)&&coordinate(p.z)))bad();
+ }else if(Array.isArray(floor.rects)&&floor.rects.length&&floor.rects.length<=16384&&!floor.outline){
+  if(!floor.rects.every(r=>r&&coordinate(r.x)&&coordinate(r.z)&&r.width>=.00002&&r.width<=200&&Number.isFinite(r.width)&&r.depth>=.00002&&r.depth<=200&&Number.isFinite(r.depth)))bad();
+ }else bad();
+ const items=value.items.map(item=>{
+  const num=(numbers.get(item.name)||0)+1;numbers.set(item.name,num);
+  return {...item,label:counts.get(item.name)>1?item.name+' '+num:item.name};
+ });
+ return {items,floor};
+}
+function footprintBounds(item,pos){
+ const a=pos.yaw*Math.PI/180,c=Math.cos(a),s=Math.sin(a),w=item.width/2,d=item.depth/2;
+ return {x:pos.x,z:pos.z,c,s,w,d,ex:Math.abs(c)*w+Math.abs(s)*d,ez:Math.abs(s)*w+Math.abs(c)*d};
+}
+function overlaps(a,b){
+ const dx=b.x-a.x,dz=b.z-a.z,tolerance=.00001;
+ if(Math.abs(dx)>=a.ex+b.ex-tolerance||Math.abs(dz)>=a.ez+b.ez-tolerance)return false;
+ for(const [x,z] of [[a.c,-a.s],[a.s,a.c],[b.c,-b.s],[b.s,b.c]]){
+  const radius=f=>f.w*Math.abs(x*f.c-z*f.s)+f.d*Math.abs(x*f.s+z*f.c);
+  if(Math.abs(dx*x+dz*z)>=radius(a)+radius(b)-tolerance)return false;
+ }
+ return true;
+}
+// Intersect floor polygons with the four sides of the footprint in furniture-local axes.
+// Analyzed floor rectangles have disjoint interiors, so their covered areas add.
+function floorArea(polygon,f){
+ let edges=polygon.map(({x,z})=>[(x-f.x)*f.c-(z-f.z)*f.s,(x-f.x)*f.s+(z-f.z)*f.c]);
+ for(const [axis,side,extent] of [[0,1,f.w],[0,-1,f.w],[1,1,f.d],[1,-1,f.d]]){
+  if(!edges.length)return 0;
+  const result=[];
+  let prev=edges[edges.length-1],dist=side*prev[axis]-extent;
+  for(const curr of edges){
+   const nextDist=side*curr[axis]-extent;
+   if((dist<=0)!==(nextDist<=0)){
+    const t=dist/(dist-nextDist);
+    result.push([prev[0]+(curr[0]-prev[0])*t,prev[1]+(curr[1]-prev[1])*t]);
+   }
+   if(nextDist<=0)result.push(curr);
+   prev=curr;dist=nextDist;
+  }
+  edges=result;
+ }
+ let area=0;
+ for(let i=0;i<edges.length;i++){const a=edges[i],b=edges[(i+1)%edges.length];area+=a[0]*b[1]-a[1]*b[0];}
+ return Math.abs(area)*.5;
+}
+function issue(index,pos){
+ const item=layout.items[index],f=footprintBounds(item,pos);
+ for(let k=0;k<edited.length;k++){
+  if(k!==index&&overlaps(f,footprintBounds(layout.items[k],edited[k])))return layout.items[k].label+'와 겹칩니다.';
+ }
+ const floor=layout.floor;let covered=0;
+ if(floor.outline)covered=floorArea(floor.outline,f);
+ else for(const r of floor.rects){
+  const x=r.x,z=r.z,e=x+r.width,n=z+r.depth;
+  if(e<=f.x-f.ex||x>=f.x+f.ex||n<=f.z-f.ez||z>=f.z+f.ez)continue;
+  covered+=floorArea([{x,z},{x:e,z},{x:e,z:n},{x,z:n}],f);
+ }
+ if(covered+1e-8+item.width*item.depth*1e-7<item.width*item.depth)return '가구 전체가 방 안에 들어오게 옮겨 주세요.';
+ return '';
+}
+function transformXZ(x,z,r){
+ const c=Math.cos(r),s=Math.sin(r);
+ return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, x,0,z,1]);
+}
+function editTransform(item,pos){
+ // Unity +Z is mirrored when the merged vertices enter WebXR. Rotate around this instance's original floor pivot.
+ const r=(item.yaw-pos.yaw)*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
+ return transformXZ(pos.x-c*item.x+s*item.z,-pos.z+s*item.x+c*item.z,r);
+}
+function positionedGroup(){return multiply(placed,transformXZ(0,0,angle));}
+function aimItem(group){
+ if(!target||!tracking)return null;
+ const delta=[target[12]-group[12],target[13]-group[13],target[14]-group[14]];
+ const dot=i=>group[i]*delta[0]+group[i+1]*delta[1]+group[i+2]*delta[2];
+ if(Math.abs(dot(4))>.15)return null;
+ const pos={x:dot(0),z:-dot(8),yaw:edited[selectedItem].yaw};
+ return {pos,problem:issue(selectedItem,pos)};
+}
+function renderLayout(group){
+ let first=0,end=0;
+ function flush(){if(end>first)draw(model,group,0,ordinary,first,end-first);first=end;}
+ layout.items.forEach((item,i)=>{
+  const active=i===selectedItem,pos=active&&proposal?proposal.pos:edited[i];
+  const count=item.triangleCount*3;
+  if(!active&&pos.x===item.x&&pos.z===item.z&&pos.yaw===item.yaw){end+=count;return;}
+  flush();
+  const color=active?(proposal?.problem?invalidColor:selectedColor):ordinary;
+  draw(model,multiply(group,editTransform(item,pos)),0,color,end,count);end+=count;first=end;
+ });
+ flush();
+}
+function hint(text){if($('hint').textContent!==text)$('hint').textContent=text;}
+function updateControls(){
+ $('item-tools').hidden=!layout||!placed;
+ const name='편집 대상 · '+(selectedItem<0?'배치 전체':layout.items[selectedItem].label),action=moving?'여기에 놓기':'위치 옮기기';
+ if($('choose-item').textContent!==name)$('choose-item').textContent=name;
+ if($('move-item').textContent!==action)$('move-item').textContent=action;
+ $('move-item').disabled=!tracking||(moving&&(selectedItem<0?!target:!proposal||!!proposal.problem));
+ $('cancel-move').hidden=!moving;$('rotate').hidden=!placed||moving;
+ $('rotate').disabled=!tracking;
+}
+function choose(index){
+ selectedItem=index;moving=false;proposal=null;
+ $('item-list').hidden=true;$('choose-item').setAttribute('aria-expanded','false');
+ for(const button of $('item-list').children)button.setAttribute('aria-pressed',String(Number(button.value)===index));
+ hint(index<0?'배치 전체를 선택했습니다.':layout.items[index].label+'만 선택했습니다.');
+ updateControls();
+}
+function resetEdits(){
+ selectedItem=-1;moving=false;proposal=null;tracking=false;
+ edited=layout?layout.items.map(({x,z,yaw})=>({x,z,yaw})):[];
+ if(layout)choose(-1);
+}
+function setupChoices(){
+ const list=$('item-list');
+ for(const [i,label] of ['배치 전체',...layout.items.map(item=>item.label)].entries()){
+  const b=document.createElement('button');
+  b.type='button';b.value=String(i-1);b.textContent=label;
+  b.onclick=()=>choose(i-1);list.appendChild(b);
+ }
+ resetEdits();
+}
+function anchorGroup(){
  const version=++placementVersion;
  if(anchor){anchor.delete();anchor=null;}
  placed=new Float32Array(target);
  if(hitAtTarget?.createAnchor)hitAtTarget.createAnchor().then(a=>{if(session&&version===placementVersion)anchor=a;else a.delete();}).catch(()=>{});
- $('rotate').hidden=false;$('hint').textContent='다른 바닥을 누르면 가구가 이동합니다.';
 }
+function place(){
+ if(!target||!tracking)return;
+ if(!placed||!layout){
+  anchorGroup();
+  hint(layout?'편집 대상에서 옮길 가구를 고르세요.':'다른 바닥을 누르면 가구가 이동합니다.');
+ }else if(moving){
+  if(selectedItem<0)anchorGroup();
+  else {
+   const candidate=aimItem(positionedGroup());
+   if(!candidate||candidate.problem){hint(candidate?.problem||'같은 높이의 바닥을 비춰 주세요.');return;}
+   edited[selectedItem]=candidate.pos;
+  }
+  moving=false;proposal=null;hint('선택한 위치에 놓았습니다.');
+ }else return;
+ updateControls();
+}
+function rotateSelection(){
+ if(!tracking||!placed||moving)return;
+ if(!layout||selectedItem<0){angle+=Math.PI/4;return;}
+ const pos={...edited[selectedItem],yaw:(edited[selectedItem].yaw+45)%360};
+ const problem=issue(selectedItem,pos);if(problem){hint(problem);return;}
+ edited[selectedItem]=pos;hint(layout.items[selectedItem].label+'를 45° 회전했습니다.');
+}
+$('choose-item').onclick=()=>{
+ const list=$('item-list');list.hidden=!list.hidden;
+ $('choose-item').setAttribute('aria-expanded',String(!list.hidden));
+};
+$('move-item').onclick=()=>{
+ if(moving){place();return;}
+ moving=true;proposal=null;$('item-list').hidden=true;$('choose-item').setAttribute('aria-expanded','false');
+ hint('같은 높이의 바닥을 비추고 여기에 놓기를 누르세요.');updateControls();
+};
+$('cancel-move').onclick=()=>choose(selectedItem);
 function frame(_,f){
  if(!session||f.session!==session)return;session.requestAnimationFrame(frame);
- const layer=session.renderState.baseLayer,pose=f.getViewerPose(localSpace);target=null;hitAtTarget=null;
+ const layer=session.renderState.baseLayer,pose=f.getViewerPose(localSpace);target=null;hitAtTarget=null;proposal=null;tracking=!!pose;
  gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- if(!pose){$('hint').textContent='추적을 다시 잡도록 바닥을 천천히 비춰 주세요.';return;}
+ if(!pose){hint('추적을 다시 잡도록 바닥을 천천히 비춰 주세요.');updateControls();return;}
  for(const hit of f.getHitTestResults(hitSource)){const p=hit.getPose(localSpace);if(p&&p.transform.matrix[5]>.9){target=p.transform.matrix;hitAtTarget=hit;break;}}
- if(!placed)$('hint').textContent=target?'바닥의 원이 보이면 화면을 눌러 가구를 놓으세요.':'무늬가 있는 바닥을 천천히 비춰 주세요.';
- if(anchor){const a=f.getPose(anchor.anchorSpace,localSpace);if(a)placed=a.transform.matrix;}
+ if(!placed)hint(target?'바닥의 원이 보이면 화면을 눌러 가구를 놓으세요.':'무늬가 있는 바닥을 천천히 비춰 주세요.');
+ if(anchor){const a=f.getPose(anchor.anchorSpace,localSpace);if(a)placed=a.transform.matrix;else tracking=false;}
+ const group=placed&&layout?positionedGroup():null;
+ if(group&&moving){
+  if(selectedItem>=0)proposal=aimItem(group);
+  const problem=selectedItem<0?(target?'':'배치의 중심을 놓을 바닥을 비춰 주세요.'):
+     (proposal?proposal.problem:'같은 높이의 바닥을 비춰 주세요.');
+  hint(problem||'원하는 위치에서 여기에 놓기를 누르세요.');
+ }
+ if(!tracking)hint('추적을 다시 잡도록 바닥을 천천히 비춰 주세요.');
+ updateControls();
  for(const v of pose.views){const vp=layer.getViewport(v);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.uniformMatrix4fv(locations.vp,false,multiply(v.projectionMatrix,v.transform.inverse.matrix));
-  if(placed)draw(model,placed,angle,[.78,.74,.67]);if(target)draw(marker,target,0,[.25,1,.65]);
+  if(group)renderLayout(group);else if(placed)draw(model,placed,angle,ordinary);
+  if(target&&(!layout||!placed||moving))draw(marker,target,0,proposal?.problem?invalidColor:[.25,1,.65]);
  }
 }
+let directionRevision=0, viewerFullscreen=false, ownsOrientation=false;
+function directionLabel(value){return value==='landscape'?'가로':'세로';}
+function currentDirection(){
+ const type=window.screen?.orientation?.type;
+ return type ? (type.startsWith('landscape')?'landscape':'portrait') :
+  (window.matchMedia?.('(orientation: landscape)').matches?'landscape':'portrait');
+}
+function refreshTurnButton(){
+ const chosen=$('camera-direction').value;
+ const from=chosen==='auto'?currentDirection():chosen;
+ $('turn').textContent=from==='landscape'?'세로 보기':'가로 보기';
+}
+function orientationInfo(text){$('orientation-info').textContent=text;$('orientation-feedback').textContent=text;}
+function releaseOrientation(){
+ if(ownsOrientation){try{window.screen?.orientation?.unlock();}catch{}}
+ ownsOrientation=false;
+ if(viewerFullscreen&&document.fullscreenElement===document.documentElement)
+  document.exitFullscreen().catch(()=>{});
+ viewerFullscreen=false;
+}
+async function applyDirection(allowFullscreen){
+ const revision=++directionRevision;
+ const chosen=$('camera-direction').value, api=window.screen?.orientation;
+ refreshTurnButton();
+ if(chosen==='auto'){releaseOrientation();orientationInfo('');return;}
+ const fallback='휴대폰의 자동 회전을 켜고 '+directionLabel(chosen)+'로 돌려 주세요.';
+ try{
+  if(typeof api?.lock!=='function')throw Error();
+  // Android browsers can require fullscreen for a lock. The separate start
+  // button retains its own user activation for the subsequent WebXR session.
+  if(allowFullscreen&&!session&&!document.fullscreenElement&&document.documentElement.requestFullscreen){
+   await document.documentElement.requestFullscreen();
+   viewerFullscreen=document.fullscreenElement===document.documentElement;
+  }
+  if(revision!==directionRevision){
+   if(disposed||$('camera-direction').value==='auto')releaseOrientation();
+   return;
+  }
+  ownsOrientation=true;
+  await api.lock(chosen);
+  if(revision!==directionRevision)return;
+  orientationInfo('');
+ }catch{
+  if(revision===directionRevision){
+   if(ownsOrientation){try{api.unlock();}catch{} ownsOrientation=false;}
+   if(!session)releaseOrientation();
+   orientationInfo(fallback);
+  }
+ }
+}
+$('camera-direction').onchange=()=>applyDirection(true);
+$('turn').onclick=()=>{
+ const chosen=$('camera-direction').value;
+ const from=chosen==='auto'?currentDirection():chosen;
+ $('camera-direction').value=from==='portrait'?'landscape':'portrait';
+ return applyDirection(false);
+};
+window.screen?.orientation?.addEventListener('change',refreshTurnButton);
 function cleanup(){
+ directionRevision++;releaseOrientation();orientationInfo('');
  placementVersion++;if(anchor){anchor.delete();anchor=null;}
  session=null;localSpace=null;target=null;hitAtTarget=null;placed=null;angle=0;if(hitSource){hitSource.cancel();hitSource=null;}
  if(gl){gl.getExtension('WEBGL_lose_context')?.loseContext();gl=null;}
- $('hud').hidden=true;$('rotate').hidden=true;$('start').disabled=disposed;
+ resetEdits();$('hud').hidden=true;$('rotate').hidden=true;$('start').disabled=disposed;
 }
 async function start(){
  $('start').disabled=true;
  try{
   // requestSession must be the direct result of the user's tap.
-  session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay','anchors'],domOverlay:{root:$('hud')}});
-  session.addEventListener('end',cleanup,{once:true});initGL();await gl.makeXRCompatible();
+  session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:layout?['hit-test','dom-overlay']:['hit-test'],optionalFeatures:layout?['anchors']:['dom-overlay','anchors'],domOverlay:{root:$('hud')}});
+  session.addEventListener('end',cleanup,{once:true});
+  if($('camera-direction').value!=='auto')applyDirection(false);
+  initGL();await gl.makeXRCompatible();
   session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});
   localSpace=await session.requestReferenceSpace('local');const viewer=await session.requestReferenceSpace('viewer');
   hitSource=await session.requestHitTestSource({space:viewer});if(!hitSource)throw Error('바닥을 인식할 수 없습니다.');
   session.addEventListener('select',place);$('hud').hidden=false;session.requestAnimationFrame(frame);
- }catch(e){if(session)await session.end().catch(()=>{});cleanup();$('message').textContent='카메라 AR을 시작하지 못했습니다. Chrome 카메라 권한과 Google Play AR 서비스를 확인한 뒤 다시 눌러 주세요. ('+e.name+')';}
+ }catch(e){if(session)await session.end().catch(()=>{});cleanup();$('message').textContent=layout&&e.name==='NotSupportedError'?'이 휴대폰의 Chrome에서 배치 편집용 AR 버튼을 열 수 없습니다. ARCore와 Chrome을 업데이트하거나 Unity 모바일 앱에서 배치를 확인하세요.':'카메라 AR을 시작하지 못했습니다. Chrome 카메라 권한과 Google Play AR 서비스를 확인한 뒤 다시 눌러 주세요. ('+e.name+')';}
 }
-$('start').onclick=start;$('rotate').onclick=()=>{angle+=Math.PI/4;};$('end').onclick=()=>session?.end();
-for(const id of ['rotate','end'])$(id).addEventListener('beforexrselect',e=>e.preventDefault());
+$('start').onclick=start;$('rotate').onclick=rotateSelection;$('end').onclick=()=>session?.end();
+for(const id of ['rotate','turn','end','item-tools'])$(id).addEventListener('beforexrselect',e=>e.preventDefault());
 async function load(){
  if(!window.isSecureContext){$('message').textContent='Android Chrome은 이 Wi-Fi 주소에서 카메라 AR을 열 수 없습니다.';$('usb').hidden=false;
  const port=location.port||'80',p=location.pathname;$('usb').textContent='Mac과 휴대폰을 USB로 연결하고 Android Chrome의 포트 전달을 한 번 설정하세요. Mac Chrome의 chrome://inspect/#devices → Port forwarding에서 '+port+' → 127.0.0.1:'+port+' 를 추가한 뒤 휴대폰에서 http://127.0.0.1:'+port+p+' 를 여세요. Android의 USB 디버깅과 이 Mac 연결 승인이 필요합니다.';return;}
@@ -89,7 +334,11 @@ async function load(){
  for(let i=0;i<points.length;i++){const k=i%3;lo[k]=Math.min(lo[k],points[i]);hi[k]=Math.max(hi[k],points[i]);}
  const pivot=[(lo[0]+hi[0])/2,lo[1],(lo[2]+hi[2])/2];for(let i=0;i<points.length;i++){const k=i%3;points[i]=(points[i]-pivot[k])*size[k]/(hi[k]-lo[k])*(k===2?-1:1);}
  for(let i=0;i<indices.length;i+=3){const b=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=b;}
- $('name').textContent=item.name;$('dims').textContent=item.widthMm+' × '+item.depthMm+' × '+item.heightMm+' mm';$('message').textContent='카메라를 켜고 실제 바닥에 원이 보이면 화면을 누르세요.';$('start').disabled=false;
+ $('name').textContent=item.name;$('dims').textContent=item.widthMm+' × '+item.depthMm+' × '+item.heightMm+' mm';$('message').textContent='카메라를 켜고 실제 바닥에 원이 보이면 화면을 누르세요.';
+ layout=checkedLayout(item.layout,tri);
+ if(layout){setupChoices();$('message').textContent='배치 전체를 바닥에 놓고 편집 대상에서 가구를 고르세요. 여기서 옮긴 위치는 이번 카메라 화면에만 적용됩니다.';}
+ if(item.modelCredit){$('model-credit').textContent=item.modelCredit;$('credits').hidden=false;}
+ $('start').disabled=false;$('orientation-options').hidden=false;refreshTurnButton();
 }
-load().catch(e=>{$('message').textContent=e.message;});window.addEventListener('pagehide',()=>{disposed=true;if(session)session.end().catch(()=>{});});
+load().catch(e=>{$('message').textContent=e.message;});window.addEventListener('pagehide',()=>{disposed=true;directionRevision++;releaseOrientation();if(session)session.end().catch(()=>{});});
 </script></html>

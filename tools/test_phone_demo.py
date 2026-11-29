@@ -68,6 +68,9 @@ class PhoneCatalogTests(unittest.TestCase):
         return body
 
     def test_catalog_picker_and_platform_models(self):
+        counts = Counter(row["type"] for row in self.catalog.values())
+        self.assertTrue(all(counts[kind] >= 15 for kind in ("의자", "책상", "침대", "옷장")))
+        self.assertEqual(len({row["visualMeshSha256"] for row in self.catalog.values()}), len(self.catalog))
         chooser = SampleLinks()
         chooser.feed(self.body("/samples").decode())
         self.assertEqual(Counter(chooser.links), Counter("/sample/" + sku for sku in self.catalog))
@@ -88,6 +91,11 @@ class PhoneCatalogTests(unittest.TestCase):
                 self.assertEqual(sha256(raw).hexdigest(), product["visualMeshSha256"])
                 with ZipFile(BytesIO(self.body(handoff + "/model.usdz"))) as bundle:
                     layer = bundle.read("model.usda").decode()
+                credit = product.get("modelCredit")
+                if credit:
+                    self.assertEqual(details["modelCredit"], credit)
+                    self.assertIn(json.dumps(credit, ensure_ascii=False), layer)
+                    self.assertIn("공개 디자인 출처", landing)
                 extent = re.search(r"float3\[\] extent = (.+)", layer)
                 self.assertIsNotNone(extent)
                 self.assertEqual(ast.literal_eval(extent[1]),

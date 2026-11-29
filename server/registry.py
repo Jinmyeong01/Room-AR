@@ -98,15 +98,17 @@ class Handler(BaseHTTPRequestHandler):
         if quicklook and self.command in ("GET", "HEAD"):
             return self._quicklook(quicklook[1], parts.query)
         if getattr(self.server, "loopback_seller_only", False) and (
-                route in ("/", "/seller") or route.startswith("/api/seller/")) and not loopback_request(self):
+                route == "/seller" or route.startswith("/api/seller/")) and not loopback_request(self):
             raise HttpError(403, "판매자 화면은 Mac에서 127.0.0.1 주소로 열어 주세요.")
         if self.command == "GET":
+            if route == "/":
+                return self._send(200, "text/html; charset=utf-8", Path(__file__).with_name("roles.html").read_bytes())
             if route == "/buyer":
                 from seller_source import SAMPLES
                 samples = [{"name":row["snapshot"]["name"],"source":row["source"]} for row in json.loads(SAMPLES.read_text())["products"]]
                 page = Path(__file__).with_name("buyer.html").read_text().replace("__ROOM_AR_EXAMPLES__", json.dumps(samples,ensure_ascii=True).replace("<",'\\u003c'))
                 return self._send(200, "text/html; charset=utf-8", page.encode())
-            if route in ("/", "/seller"):
+            if route == "/seller":
                 from seller_web import HTML
                 return self._send(200, "text/html; charset=utf-8", HTML.encode())
             if route == "/api/products/resolve":

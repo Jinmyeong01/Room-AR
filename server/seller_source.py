@@ -32,8 +32,13 @@ class ProductPage(HTMLParser):
         self.documents = []
         self.dimensions = {}
         self.label = ""
+        self.nested_spans = 0
 
     def handle_starttag(self, tag, attrs):
+        if self.capture:
+            if tag == "span" and self.capture in ("name", "value"):
+                self.nested_spans += 1
+            return
         attrs = dict(attrs)
         if tag == "script" and attrs.get("type") == "application/ld+json":
             self.capture = "json"
@@ -53,6 +58,9 @@ class ProductPage(HTMLParser):
         field = self.capture
         if not ((field == "json" and tag == "script") or (field in ("name", "value") and tag == "span")):
             return
+        if field in ("name", "value") and self.nested_spans:
+            self.nested_spans -= 1
+            return
         value = "".join(self.parts).strip()
         if field == "json":
             try:
@@ -61,9 +69,13 @@ class ProductPage(HTMLParser):
             except ValueError:
                 pass
         elif field == "name":
-            self.label = value
+            self.label = value.rstrip(":：").strip()
         elif self.label:
-            self.dimensions[self.label] = value
+            # Conflicting values (e.g. measurements for two sizes) need seller confirmation.
+            if self.label not in self.dimensions:
+                self.dimensions[self.label] = value
+            elif mm(self.dimensions[self.label]) != mm(value):
+                self.dimensions[self.label] = None
             self.label = ""
         self.capture = ""
 
