@@ -78,6 +78,38 @@ public static class FloorplanGeometry
         return floor;
     }
 
+    // A saved plan may have adjacent or overlapping region rectangles. Export the exact
+    // union of usable pixels as non-overlapping strips so a patch of floor counts only once.
+    internal static List<PlanRect> DisjointFloorRects(AnalyzedFloorplan plan, int limit)
+    {
+        if (plan.width < 1 || plan.depth < 1 || (long)plan.width * plan.depth > 16000000 ||
+            plan.rooms == null || Array.Exists(plan.rooms, region => region?.rectangles == null)) return null;
+        var floor = CoveredFloor(plan);
+        var result = new List<PlanRect>();
+        var previous = new Dictionary<(int, int), PlanRect>();
+        var current = new Dictionary<(int, int), PlanRect>();
+        for (int z = 0; z < plan.depth; z++) {
+            int row = z * plan.width, end = row + plan.width;
+            for (int cursor = row; cursor < end;) {
+                int start = Array.IndexOf(floor, (byte)1, cursor, end - cursor);
+                if (start < 0) break;
+                int empty = Array.IndexOf(floor, (byte)0, start, end - start);
+                cursor = empty < 0 ? end : empty;
+                var key = (start - row, cursor - start);
+                if (!previous.TryGetValue(key, out var rect)) {
+                    if (result.Count >= limit) return null;
+                    rect = new PlanRect { x = start - row, z = z, w = cursor - start };
+                    result.Add(rect);
+                }
+                rect.d++;
+                current.Add(key, rect);
+            }
+            (current, previous) = (previous, current);
+            current.Clear();
+        }
+        return result;
+    }
+
     public static bool ContainsFurniture(AnalyzedFloorplan plan, float metresPerPixel, FurnitureData item)
     {
         if (plan?.rooms == null || plan.width <= 0 || plan.depth <= 0 ||

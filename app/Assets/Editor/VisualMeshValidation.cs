@@ -14,7 +14,10 @@ public static class VisualMeshValidation
         try {
             var material=Resources.Load<Material>("FurnitureMaterial");
             Check(material!=null,"existing URP material");
-            Check(catalog.Count(p=>p.HasVisualMesh)==14,"14 exact product models");
+            var meshes = catalog.Where(p => p.HasVisualMesh).ToArray();
+            Check(new[] { "의자", "책상", "침대", "옷장" }.All(kind => meshes.Count(p => p.type == kind) >= 15), "fifteen individual models per category");
+            Check(meshes.Select(p => p.visualMeshSha256).Distinct().Count() == meshes.Length, "distinct mesh content per model");
+            Check(meshes.Where(p => p.group == "공개 디자인").All(p => !string.IsNullOrEmpty(p.modelCredit)), "design attribution");
             foreach(var product in catalog.Where(p=>p.HasVisualMesh)) {
                 var furniture=product.Place(); furniture.x=1.2f;furniture.z=.8f;furniture.yaw=37;
                 var original=JsonUtility.ToJson(furniture);
@@ -39,7 +42,7 @@ public static class VisualMeshValidation
                 Check(FurnitureVisualMeshes.TryAttach(resized.transform,loaded,product,material,Color.white,out _),"second instance");
                 Check(resized.GetComponentInChildren<MeshFilter>().sharedMesh==mesh,"shared geometry, independent scale");
             }
-            Debug.Log("VISUAL MESH PASS: 14 resources, dimensions, floor pivots, rotations, persistence, mesh reuse, no colliders.");
+            Debug.Log($"VISUAL MESH PASS: {meshes.Length} resources, dimensions, floor pivots, rotations, persistence, mesh reuse, no colliders.");
         } finally { UnityEngine.Object.DestroyImmediate(root); }
     }
 }

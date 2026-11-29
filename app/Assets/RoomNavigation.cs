@@ -50,7 +50,7 @@ public partial class RoomPrototype
 
     void Go(int next)
     {
-        if (next == 1) screenHistory.Clear();
+        if (next == 1 || next == RoleChoiceScreen || next == SellerScreen) screenHistory.Clear();
         else if (next == 9) screenHistory.RemoveAll(value => value == 13 || (value >= 6 && value <= 8));
         else if (next != screen) screenHistory.Add(screen);
         ShowScreen(next);
@@ -73,9 +73,14 @@ public partial class RoomPrototype
     void Back()
     {
         if (screen == 12) { ShowScreen(leaveReturnScreen); return; }
+        if (screen == SellerScreen) { Go(RoleChoiceScreen); return; }
+        if (screen == RoleChoiceScreen) {
+            if (dirty) { ConfirmLeave(false); leaveForAppExit = true; } else LeaveHome();
+            return;
+        }
         if (screen == 1) {
             if (dirty) { ConfirmLeave(false); leaveForAppExit = true; }
-            else LeaveHome();
+            else Go(RoleChoiceScreen);
             return;
         }
         int previous = screen;
@@ -90,7 +95,10 @@ public partial class RoomPrototype
     }
     void NavigationButtons(VisualElement header)
     {
-        if (screen == 1) return;
+        if (screen == RoleChoiceScreen) return;
+        if (screen == 1 || screen == SellerScreen) {
+            Action(header, "역할 선택", () => Go(RoleChoiceScreen), "nav"); return;
+        }
         Action(header, "이전", Back, "nav").name = "back-button";
         if (screen != 12) Action(header, "목록", Projects, "nav");
     }

@@ -17,8 +17,8 @@ public static class MeshIntegrationTests
         string app = Path.GetFullPath(args[0]);
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(app,"Assets/Resources/FurnitureCatalog.json")));
         var items=document.RootElement.GetProperty("products").EnumerateArray().ToArray();
-        Check(items.Length==24,"24 distinct catalog entries");
-        Check(items.Select(x=>x.GetProperty("id").GetString()).Distinct().Count()==24,"unique IDs");
+        Check(items.Length>=60,"expanded catalog entries");
+        Check(items.Select(x=>x.GetProperty("id").GetString()).Distinct().Count()==items.Length,"unique IDs");
         Check(items.Count(x=>x.GetProperty("group").GetString()=="Type A")==4,"Type A retained");
         Check(items.Count(x=>x.GetProperty("group").GetString()=="Type B")==4,"Type B retained");
         var trellisIds = new HashSet<string>{"CHAIR-003","DESK-001","BED-003","WARDROBE-001"};
@@ -36,9 +36,10 @@ public static class MeshIntegrationTests
             var mesh=VisualMeshBinary.Read(bytes);
             bool trellis = trellisIds.Contains(id);
             int expectedFaces = trellis ? 18000 : id.StartsWith("WARDROBE") ? 40000 : 20000;
-            Check(mesh.Indices.Length/3==expectedFaces,"triangle budget "+id);
-            if (trellis) {
-                Check(item.GetProperty("visualMeshVersion").GetString()=="2026-11-23-trellis-v1","generation version "+id);
+            bool design = item.TryGetProperty("modelCredit",out var credit) && !string.IsNullOrEmpty(credit.GetString());
+            Check(design ? mesh.Indices.Length/3>0 && mesh.Indices.Length/3<=40000 : mesh.Indices.Length/3==expectedFaces,"triangle budget "+id);
+            if (trellis) Check(item.GetProperty("visualMeshVersion").GetString()=="2026-11-23-trellis-v1","generation version "+id);
+            if (trellis || design) {
                 foreach (var pair in new[]{(0,"widthMm"), (1,"heightMm"), (2,"depthMm")}) {
                     var axis=mesh.Coordinates.Where((_,i)=>i%3==pair.Item1).ToArray();
                     float expected=item.GetProperty(pair.Item2).GetInt32()*.001f;
@@ -48,7 +49,8 @@ public static class MeshIntegrationTests
             Check(mesh.Indices.All(i=>i>=0&&i<mesh.VertexCount),"index range "+id);
             Check(item.GetProperty("widthMm").GetInt32()>0&&item.GetProperty("depthMm").GetInt32()>0&&item.GetProperty("heightMm").GetInt32()>0,"positive units "+id);
         }
-        Check(meshCount==14,"14 visual models, no unrelated Type A/B replacement");
+        foreach (string category in new[] {"의자","책상","침대","옷장"})
+            Check(items.Count(x=>x.GetProperty("type").GetString()==category && x.TryGetProperty("visualMesh",out _))>=15,"catalog coverage "+category);
         var bed=items.Single(x=>x.GetProperty("id").GetString()=="BED-001");Check(bed.GetProperty("heightMm").GetInt32()==270&&bed.GetProperty("visualHeightMm").GetInt32()>270,"frame/mattress heights distinct");
         Check(items.Single(x=>x.GetProperty("id").GetString()=="ohou-1858821").GetProperty("widthMm").GetInt32()==1020,"1020 mm wardrobe kept");
         Check(FurnitureProductLinks.Key(" https://WWW.IKEA.COM/us/en/p/renamed-title-80354276/?x=1 ")=="ikea:80354276","country and slug normalized");
@@ -76,6 +78,6 @@ public static class MeshIntegrationTests
             try { RegistryMeshCache.Store(cacheRoot,new string('0',64),sample); throw new Exception("bad digest accepted"); }
             catch (InvalidDataException) { checks++; }
         } finally { if (Directory.Exists(cacheRoot)) Directory.Delete(cacheRoot,true); }
-        Console.WriteLine("PASS: "+checks+" checks; 14 binary meshes, product identity, original datasets, invalid input handling.");return 0;
+        Console.WriteLine("PASS: "+checks+" checks; "+meshCount+" binary meshes, product identity, original datasets, invalid input handling.");return 0;
     }
 }

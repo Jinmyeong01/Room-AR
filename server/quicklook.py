@@ -1,6 +1,7 @@
 """Single registered furniture option, in metres, as a self-contained USDZ."""
 import io
 import itertools
+import json
 import struct
 import zipfile
 
@@ -9,7 +10,7 @@ def _vectors(values):
     return ", ".join("({:.8g}, {:.8g}, {:.8g})".format(*v) for v in values)
 
 
-def package_mesh(raw, width_mm, depth_mm, height_mm):
+def package_mesh(raw, width_mm, depth_mm, height_mm, model_credit=""):
     """Input is a validated RMV1 as accepted by Registry.put_mesh."""
     _, vertices, triangles = struct.unpack_from("<4sII", raw)
     end = 12 + 12 * vertices
@@ -31,9 +32,13 @@ def package_mesh(raw, width_mm, depth_mm, height_mm):
     counts = ", ".join(itertools.repeat("3", triangles))
     w, h, d = extents
     bounds = _vectors([(-w/2, 0, -d/2), (w/2, h, d/2)])
+    credit_metadata = ""
+    if model_credit:
+        quoted = json.dumps(model_credit, ensure_ascii=False)
+        credit_metadata = f'    customLayerData = {{ string modelCredit = {quoted} }}\n'
     layer = f"""#usda 1.0
 (
-    defaultPrim = "Furniture"
+{credit_metadata}    defaultPrim = "Furniture"
     upAxis = "Y"
     metersPerUnit = 1
 )
@@ -74,5 +79,5 @@ def Xform "Furniture" (
     padding = (-30 - len(member.filename.encode("ascii")) - 4) % 64
     member.extra = struct.pack("<HH", 0x1986, padding) + bytes(padding)
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as package:
-        package.writestr(member, layer.encode("ascii"))
+        package.writestr(member, layer.encode("utf-8"))
     return out.getvalue()

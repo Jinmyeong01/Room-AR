@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 
 public partial class RoomPrototype
 {
-    enum PreviewGesture { None, Move, Rotate, Pan }
+    enum PreviewGesture { None, Move, Rotate, Pan, Orbit }
     PreviewGesture previewGesture;
     int previewPointer = -1;
     FurnitureData gestureFurniture;
@@ -13,9 +13,13 @@ public partial class RoomPrototype
     Vector2 gestureStartMouse, gestureStartPosition;
     Vector3 gestureFloorAnchor, gestureStartPan;
     float gestureStartYaw;
-    bool gestureStarted, gestureWasDirty;
+    bool gestureStarted, gestureWasDirty, blockedDrag;
     float previewZoom = 1;
     Vector3 previewPan;
+    Vector2 previewOrbit, gestureStartOrbit;
+    bool orbitMode;
+    Button orbitToggle;
+    ManualRoomView previewRoomShell;
     string previewProjectId;
     Label previewZoomLabel;
     Label previewHint;
@@ -29,7 +33,8 @@ public partial class RoomPrototype
     {
         preview.name = "placement-preview";
         preview.focusable = true; preview.tabIndex = 0;
-        preview.tooltip = "가구: 드래그 이동 / 오른쪽 드래그 회전 / 휠: 확대·축소 / 빈 곳 또는 가운데 버튼 드래그: 화면 이동 / Q·E: 회전 / Esc: 드래그 취소";
+        preview.tooltip = "가구 드래그로 이동, 가구 오른쪽 드래그로 회전, 휠로 확대·축소, 가운데 드래그로 화면 이동, Q·E로 가구 회전, Esc로 드래그 취소"
+            + (top ? "" : ", 방 회전 버튼 또는 빈 곳 오른쪽 드래그로 시점 회전");
         preview.RegisterCallback<PointerDownEvent>(PreviewPointerDown);
         preview.RegisterCallback<PointerMoveEvent>(PreviewPointerMove);
         preview.RegisterCallback<PointerUpEvent>(e => {
@@ -52,6 +57,18 @@ public partial class RoomPrototype
         });
     }
 
+    void AddOrbitToggle(VisualElement toolbar)
+    {
+        orbitToggle = Action(toolbar, "방 회전", () => {
+            EndPreviewGesture();
+            orbitMode = !orbitMode;
+            RefreshPreviewTools();
+            RefreshPlacementHint();
+        }, "preview-tool");
+        orbitToggle.name = "room-orbit-toggle";
+        orbitToggle.tooltip = "방을 둘러보려면 켜고 화면을 드래그하세요. 다시 누르면 가구를 옮길 수 있습니다.";
+    }
+
     void PreviewTools(VisualElement parent)
     {
         var tools = Box(parent, "preview-tools");
@@ -70,6 +87,7 @@ public partial class RoomPrototype
     {
         if (previewProjectId != data.projectId) {
             previewProjectId = data.projectId; previewZoom = 1; previewPan = Vector3.zero;
+            previewOrbit = Vector2.zero; orbitMode = false;
         }
         float span = Mathf.Max(data.w, data.d);
         bool manual = data.roomInput == "manual";
@@ -77,10 +95,18 @@ public partial class RoomPrototype
         var center = new Vector3(data.w / 2, centerY, data.d / 2) + previewPan;
         var cameraOffset = top ? Vector3.up * (span * 1.4f + (manual ? data.h : 0f))
             : new Vector3(data.w * .9f, span, -data.d * 1.3f);
-        if (manual && !top) cameraOffset += cameraOffset.normalized * data.h;
+        if (!top) {
+            if (manual) cameraOffset += cameraOffset.normalized * data.h;
+            float defaultPitch = 90f - Vector3.Angle(cameraOffset, Vector3.up);
+            previewOrbit.y = Mathf.Clamp(defaultPitch + previewOrbit.y, 15f, 80f) - defaultPitch;
+            var pitchAxis = Vector3.Cross(cameraOffset, Vector3.up).normalized;
+            cameraOffset = Quaternion.AngleAxis(previewOrbit.x, Vector3.up)
+                * (Quaternion.AngleAxis(previewOrbit.y, pitchAxis) * cameraOffset);
+        }
         cam.transform.position = center + cameraOffset;
         // A fixed up vector keeps plan-view X right and Z up, even directly overhead.
         cam.transform.LookAt(center, top ? Vector3.forward : Vector3.up);
+        if (previewRoomShell != null) previewRoomShell.UpdateCutaway(cameraOffset, top);
         cam.orthographic = true;
         cam.orthographicSize = (manual && !top ? Mathf.Max(span * .8f, data.h * .65f) : span * .8f) / previewZoom;
         cam.rect = new Rect(0, 0, 1, 1);
@@ -88,6 +114,7 @@ public partial class RoomPrototype
     }
     void RefreshPreviewTools()
     {
+        orbitToggle?.EnableInClassList("selected", orbitMode);
         if (previewZoomLabel != null) previewZoomLabel.text = Mathf.RoundToInt(previewZoom * 100) + "%";
         bool canRotate = SelectedFurniture != null && !SelectedFurniture.removed;
         rotateLeft?.SetEnabled(canRotate); rotateRight?.SetEnabled(canRotate);
@@ -96,8 +123,10 @@ public partial class RoomPrototype
     {
         if (screen != 4 || previewHint == null) return;
         int count = outsidePreviewFurniture.Count;
-        previewHint.EnableInClassList("outside-room", count > 0);
-        if (count > 0) previewHint.text = $"방 밖의 가구 {count}개 · 안으로 옮겨 주세요";
+        previewHint.EnableInClassList("outside-room", blockedDrag || count > 0);
+        if (blockedDrag) previewHint.text = "다른 가구와 겹칩니다 · 여기서 놓으면 원래 자리로 돌아갑니다";
+        else if (count > 0) previewHint.text = $"방 밖의 가구 {count}개 · 안으로 옮겨 주세요";
+        else if (!top && orbitMode) previewHint.text = "드래그로 방 둘러보기 · 가구를 옮기려면 방 회전을 끄세요";
         else previewHint.text = Application.isMobilePlatform ? "가구를 끌어 이동 · 빈 곳을 끌어 화면 이동" : "가구 드래그로 이동 · 휠로 확대·축소";
     }
     void ZoomPreview(float factor, Vector2? anchor = null)
@@ -110,7 +139,9 @@ public partial class RoomPrototype
         if (anchored && PreviewFloor(anchor.Value, out var after)) { previewPan += before - after; UpdatePreviewCamera(); }
     }
     void ResetPreviewView() {
-        EndPreviewGesture(); previewZoom = 1; previewPan = Vector3.zero; UpdatePreviewCamera();
+        EndPreviewGesture();
+        previewZoom = 1; previewPan = Vector3.zero; previewOrbit = Vector2.zero; orbitMode = false;
+        UpdatePreviewCamera(); RefreshPlacementHint();
     }
     bool PreviewRay(Vector2 panelPosition, out Ray ray)
     {
@@ -130,7 +161,10 @@ public partial class RoomPrototype
     }
     int PickFurniture(Vector2 panelPosition)
     {
-        if (!PreviewRay(panelPosition, out var ray)) return -1;
+        return PreviewRay(panelPosition, out var ray) ? FurnitureAlongRay(ray) : -1;
+    }
+    int FurnitureAlongRay(Ray ray)
+    {
         float nearest = float.PositiveInfinity; int hit = -1;
         for (int m = 0; m < models.Count; m++) {
             foreach (var filter in models[m].GetComponentsInChildren<MeshFilter>()) {
@@ -150,10 +184,17 @@ public partial class RoomPrototype
     void PreviewPointerDown(PointerDownEvent e)
     {
         if (screen != 4 || previewPointer >= 0 || e.button < 0 || e.button > 2) return;
-        int hit = e.button == 2 ? -1 : PickFurniture(e.position);
-        if (e.button == 1 && hit < 0) return;
-        if (!PreviewFloor(e.position, out var point)) return;
-        if (hit >= 0) {
+        bool orbit = !top && orbitMode && e.button != 2;
+        int hit = orbit || e.button == 2 ? -1 : PickFurniture(e.position);
+        if (!orbit && e.button == 1 && hit < 0) {
+            if (top) return;
+            orbit = true;
+        }
+        Vector3 point = default;
+        if (!orbit && !PreviewFloor(e.position, out point)) return;
+        if (orbit) {
+            previewGesture = PreviewGesture.Orbit;
+        } else if (hit >= 0) {
             selected = hit;
             RefreshEditorSelection();
             gestureFurniture = SelectedFurniture; gestureModel = ModelFor(gestureFurniture);
@@ -162,6 +203,7 @@ public partial class RoomPrototype
             previewGesture = e.button == 1 ? PreviewGesture.Rotate : PreviewGesture.Move;
         } else { gestureFurniture = null; gestureModel = null; previewGesture = PreviewGesture.Pan; }
         gestureFloorAnchor = point; gestureStartPan = previewPan; gestureStartMouse = e.position;
+        gestureStartOrbit = previewOrbit;
         gestureStarted = false; gestureWasDirty = dirty;
         previewPointer = e.pointerId;
         preview.Focus(); preview.CapturePointer(e.pointerId); e.StopPropagation();
@@ -172,7 +214,13 @@ public partial class RoomPrototype
         Vector2 delta = (Vector2)e.position - gestureStartMouse;
         if (!gestureStarted && delta.sqrMagnitude < 9) return;
         gestureStarted = true;
-        if (previewGesture == PreviewGesture.Pan) {
+        if (previewGesture == PreviewGesture.Orbit) {
+            var viewport = preview.contentRect;
+            if (viewport.width < 1 || viewport.height < 1) return;
+            previewOrbit.x = Mathf.Repeat(gestureStartOrbit.x + delta.x / viewport.width * 360f, 360f);
+            previewOrbit.y = gestureStartOrbit.y + delta.y / viewport.height * 90f;
+            UpdatePreviewCamera();
+        } else if (previewGesture == PreviewGesture.Pan) {
             if (PreviewFloor(e.position, out var point)) { previewPan += gestureFloorAnchor - point; UpdatePreviewCamera(); }
         } else if (gestureFurniture != null && gestureModel != null) {
             if (previewGesture == PreviewGesture.Rotate) {
@@ -188,22 +236,36 @@ public partial class RoomPrototype
     }
     void EndPreviewGesture()
     {
+        if (blockedDrag) {
+            RestoreGestureStart();
+            PlacementNotice("다른 가구와 겹쳐 원래 배치로 돌아갔습니다.");
+        }
         int pointer = previewPointer;
         previewPointer = -1; previewGesture = PreviewGesture.None; gestureFurniture = null; gestureModel = null;
         if (pointer >= 0 && preview != null && preview.HasPointerCapture(pointer)) preview.ReleasePointer(pointer);
     }
     void CancelPreviewGesture()
     {
-        if (gestureFurniture != null && gestureModel != null)
-            ApplyFurniturePose(gestureFurniture, gestureModel, gestureStartPosition.x, gestureStartPosition.y, gestureStartYaw);
-        previewPan = gestureStartPan; dirty = gestureWasDirty;
+        if (gestureFurniture != null && gestureModel != null) RestoreGestureStart();
+        previewPan = gestureStartPan; previewOrbit = gestureStartOrbit; dirty = gestureWasDirty;
         EndPreviewGesture(); UpdatePreviewCamera();
     }
+    void RestoreGestureStart()
+    {
+        bool wasBlocked = blockedDrag;
+        blockedDrag = false;
+        gestureFurniture.x = gestureStartPosition.x;
+        gestureFurniture.z = gestureStartPosition.y;
+        gestureFurniture.yaw = gestureStartYaw;
+        if (gestureModel != null) RefreshPoseModel(gestureFurniture, gestureModel, wasBlocked);
+        dirty = gestureWasDirty;
+    }
+
     void OnApplicationFocus(bool focused) { if (!focused) EndPreviewGesture(); }
 
     Color FurnitureTint(FurnitureData item)
     {
-        if (outsidePreviewFurniture.Contains(item)) return new Color(.95f, .075f, .095f);
+        if (outsidePreviewFurniture.Contains(item) || (blockedDrag && item == gestureFurniture) || (item == arDraggedItem && arDragIssue != null)) return new Color(.95f, .075f, .095f);
         return item == SelectedFurniture ? new Color(.66f, .49f, .30f) : new Color(.55f, .57f, .53f);
     }
     void RefreshFurnitureTint(FurnitureData item, Transform model)
@@ -230,15 +292,46 @@ public partial class RoomPrototype
         if (model == null || float.IsNaN(x) || float.IsNaN(z) || float.IsNaN(yaw) ||
             float.IsInfinity(x) || float.IsInfinity(z) || float.IsInfinity(yaw)) return;
         yaw = Mathf.Repeat(yaw, 360);
-        if (Mathf.Abs(f.x - x) < .00001f && Mathf.Abs(f.z - z) < .00001f && Mathf.Abs(Mathf.DeltaAngle(f.yaw, yaw)) < .00001f) return;
-        f.x = x; f.z = z; f.yaw = yaw; dirty = true;
-        model.localPosition = new Vector3(x, 0, z); model.localRotation = Quaternion.Euler(0, yaw, 0);
+        var footprint = new PlacementFootprint(x, z, yaw, f.w, f.d);
+        var other = OverlappingNeighbor(f, footprint);
+        if (other != null) {
+            if (f == gestureFurniture && previewPointer >= 0) {
+                // Only the displayed model enters the occupied area. The data used
+                // by save, AR and other editors always retains an accepted pose.
+                model.SetLocalPositionAndRotation(new Vector3(x, 0, z), Quaternion.Euler(0, yaw, 0));
+                if (!blockedDrag) {
+                    blockedDrag = true;
+                    RefreshFurnitureTint(f, model);
+                    RefreshPlacementHint();
+                }
+            } else {
+                PlacementNotice(other.name + " 가구와 겹칩니다. 위치나 방향을 바꿔 주세요.");
+                SyncPoseFields();
+            }
+            return;
+        }
+        bool changed = Mathf.Abs(f.x - x) >= .00001f || Mathf.Abs(f.z - z) >= .00001f ||
+            Mathf.Abs(Mathf.DeltaAngle(f.yaw, yaw)) >= .00001f;
+        if (!changed && !blockedDrag) return;
+        bool wasBlocked = blockedDrag;
+        blockedDrag = false;
+        if (changed) {
+            f.x = x; f.z = z; f.yaw = yaw;
+            dirty = true;
+        }
+        RefreshPoseModel(f, model, wasBlocked);
+    }
+
+    void RefreshPoseModel(FurnitureData f, Transform model, bool wasBlocked)
+    {
+        model.SetLocalPositionAndRotation(new Vector3(f.x, 0, f.z), Quaternion.Euler(0, f.yaw, 0));
         bool boundaryChanged = FurnitureInsideRoom(f) ? outsidePreviewFurniture.Remove(f) : outsidePreviewFurniture.Add(f);
-        if (boundaryChanged) {
+        if (wasBlocked || boundaryChanged) {
             RefreshFurnitureTint(f, model);
             RefreshPlacementHint();
         }
-        SyncPoseFields(); body?.Q<RoomDiagram>()?.MarkDirtyRepaint();
+        SyncPoseFields();
+        body?.Q<RoomDiagram>()?.MarkDirtyRepaint();
     }
     void SyncPoseFields()
     {

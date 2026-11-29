@@ -15,6 +15,7 @@ import urllib.parse
 
 from registry import Handler, make_server
 from registry_store import Conflict, NotFound, Registry, product_link
+from seller_source import parse_page
 
 
 LINK = "https://www.ikea.com/kr/ko/p/example-test-12345678/"
@@ -37,6 +38,16 @@ class RegistryTests(unittest.TestCase):
 
     def create(self, **fields):
         return self.store.draft({**BODY, **fields})["id"]
+
+    def test_seller_reads_nested_measurements_but_leaves_conflicting_width_unset(self):
+        page = '<script type="application/ld+json">{"@type":"Product","sku":"12345678"}</script>'
+        def measurement(name, value):
+            return (f'<span class="pipf-measurements-tab__measurement-name">{name}:</span>'
+                    f'<span class="pipf-measurements-tab__measurement-value">{value}</span>')
+        page += measurement("폭", "4<span>5</span> cm") + measurement("높이", "<strong>80</strong> cm")
+        product = parse_page(LINK, page)
+        self.assertEqual((product["widthMm"], product["heightMm"]), (450, 800))
+        self.assertIsNone(parse_page(LINK, page + measurement("폭", "80 cm"))["widthMm"])
 
     def test_seller_review_is_not_visible_to_buyer_until_approved(self):
         draft = self.create()

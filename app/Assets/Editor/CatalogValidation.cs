@@ -9,8 +9,8 @@ public static class CatalogValidation
     static void Verify()
     {
         var items = JsonUtility.FromJson<CatalogList>(Resources.Load<TextAsset>("FurnitureCatalog").text).products;
-        if (items.Length != 24 || items.Select(p => p.id).Distinct().Count() != 24 ||
-            items.Count(p => p.HasVisualMesh) != 14 ||
+        if (items.Select(p => p.id).Distinct().Count() != items.Length ||
+            new[] { "의자", "책상", "침대", "옷장" }.Any(kind => items.Count(p => p.HasVisualMesh && p.type == kind) < 15) ||
             items.Count(p => p.group == "Type A") != 4 || items.Count(p => p.group == "Type B") != 4)
             throw new Exception("Unexpected catalog IDs or dataset split");
         foreach (var item in items) {

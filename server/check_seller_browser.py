@@ -68,6 +68,9 @@ $('token').value='invalid';hit('example');await sleep(0);hit('inspect');await un
 check($('msg').textContent.includes('token')||$('msg').textContent.includes('키'),'unauthorized seller response');
 $('token').value=TOKEN;hit('inspect');await until(()=>$('widthMm').value==='1000');
 check($('name').value.includes('LINNMON')&&$('option').value.length>0&&$('depthMm').value==='600'&&$('heightMm').value==='740','exact desk metadata and option');
+check($('measurementSource').value==='snapshot','sample dimension provenance');
+$('unit').value='cm';$('unit').dispatchEvent(new Event('change'));
+check($('widthMm').value==='100'&&$('depthMm').value==='60'&&$('heightMm').value==='74','unit conversion preserves measured size');
 hit('save');await until(()=>!$('sample').disabled);
 const resolve=()=>fetch('/api/products/resolve?url='+encodeURIComponent($('source').value)).then(r=>r.json());
 check((await resolve()).status==='unregistered','draft hidden from buyer');

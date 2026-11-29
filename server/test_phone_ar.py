@@ -109,7 +109,8 @@ class PhoneTests(unittest.TestCase):
                 self.assertEqual(req('GET',path+'/qr.png')[1].get_content_type(),'image/png')
                 self.assertTrue(req('GET',path+'/usb-qr.png')[2].startswith(b'\x89PNG'))
                 fake_apk = Path(d)/'demo.apk'
-                with patch('phone_ar.ANDROID_APK',fake_apk):
+                oriented_apk = Path(d)/'Room-AR-Camera-Demo.apk'
+                with patch('phone_ar.ANDROID_APK',fake_apk), patch('phone_ar.ANDROID_DEMO_APK',oriented_apk):
                     self.assertEqual(req('GET',path+'/android.apk')[0],404)
                     fake_apk.write_bytes(b'test-package')
                     html = req('GET',path,hdr={'Host':'untrusted.invalid'})[2].decode()
@@ -118,6 +119,14 @@ class PhoneTests(unittest.TestCase):
                     self.assertNotIn('untrusted.invalid',html)
                     status,hdr,body = req('GET',path+'/android.apk')
                     self.assertEqual((status,hdr.get_content_type(),body),(200,'application/vnd.android.package-archive',b'test-package'))
+                    self.assertEqual(req('GET',path+'/camera-demo.apk')[0],404)
+                    oriented_apk.write_bytes(b'oriented-package')
+                    html = req('GET',path)[2].decode()
+                    self.assertIn('package=kr.roomar.camera.demo;',html)
+                    self.assertIn('Room-AR-Camera-Demo.apk',html)
+                    self.assertIn(path+'/camera-demo.apk',html)
+                    self.assertEqual(req('GET',path+'/camera-demo.apk')[2],b'oriented-package')
+                    self.assertEqual(req('GET',path+'/android.apk')[2],b'test-package')
                 status,meta,usdz = req('GET',path+'/model.usdz')
                 self.assertEqual((status, meta.get_content_type()),(200,'model/vnd.usdz+zip'))
                 with ZipFile(BytesIO(usdz)) as zipf:
@@ -130,6 +139,28 @@ class PhoneTests(unittest.TestCase):
                 self.assertEqual(req('HEAD',path+'/model.usdz')[1]['Content-Length'],str(len(usdz)))
                 self.assertEqual(req('GET',path+'/model.usdz',hdr={'Range':'bytes=999999999-'})[0],416)
                 self.assertEqual(req('GET','/ar/'+'a'*32)[0],404)
+                # The two instances use the very same product name. The QR must serve
+                # instance geometry to the camera apps and keep the Safari whole-layout preview.
+                from test_phone_layout import fixture
+                layout, two_chairs = fixture()
+                payload = {'name':'의자 두 개', 'widthMm':3000, 'heightMm':1000, 'depthMm':1000,
+                           'meshBase64':base64.b64encode(two_chairs).decode(), 'layout':layout}
+                status,_,body = req('POST','/api/ar/handoff',payload,key)
+                self.assertEqual(status,201)
+                multi = urlsplit(json.loads(body)['url']).path
+                self.assertNotEqual(multi,path)
+                landing = req('GET',multi)[2].decode()
+                self.assertIn('편집 대상',landing)
+                self.assertIn('roomar-layout://open?url='+quote(server.phone_base_url+multi,safe=''),landing)
+                self.assertNotIn('roomar-layout:',req('GET',path)[2].decode())
+                for _ in range(2):
+                    self.assertEqual(json.loads(req('GET',multi+'/details.json')[2])['layout'],layout)
+                    self.assertEqual(req('GET',multi+'/mesh.rmv')[2],two_chairs)
+                with ZipFile(BytesIO(req('GET',multi+'/model.usdz')[2])) as packed:
+                    scene = packed.read('model.usda').decode()
+                    self.assertIn('def Mesh "Model"',scene)
+                    self.assertNotIn('TapGesture',scene)
+                self.assertNotIn('layout',json.loads(req('GET',path+'/details.json')[2]))
                 server.phone_base_url = ''
                 self.assertEqual(req('POST','/api/ar/handoff',{'probe':True},key)[0],409)
                 server.allow_usb_only = True

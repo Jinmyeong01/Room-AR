@@ -31,7 +31,7 @@ public partial class RoomPrototype
         }
         Label(body, layout ? $"가구 배치 · {count}개" : item.name, "section-title");
         if (layout)
-            Label(body, "바닥에 배치의 중심을 맞추세요. 가구 사이의 간격과 방향을 유지한 채 함께 움직입니다.", "meta");
+            Label(body, "바닥에 배치의 중심을 맞추세요. 등록한 간격과 방향대로 가구가 함께 나타납니다.", "meta");
         var note = Label(body, "휴대폰에서 열 수 있는 QR 코드를 준비하고 있습니다.", "note");
         var picture = new Image { scaleMode = ScaleMode.ScaleToFit, name = "phone-ar-qr" };
         picture.style.width = 204;
@@ -56,6 +56,7 @@ public partial class RoomPrototype
                 var request = layout ? PhoneLayoutSubmission() : new PhoneSubmission {
                     name = item.name, widthMm = Mathf.RoundToInt(item.w * 1000),
                     depthMm = Mathf.RoundToInt(item.d * 1000), heightMm = Mathf.RoundToInt(item.h * 1000),
+                    modelCredit = PlacedProduct(item)?.modelCredit,
                     meshBase64 = Convert.ToBase64String(PhoneMesh(item))
                 };
                 string json = JsonUtility.ToJson(request);
@@ -81,6 +82,8 @@ public partial class RoomPrototype
                 string wifiHint = reply.usbOnly ? "Mac의 Wi-Fi 주소가 없습니다. Android USB 포트 전달을 설정해 연결하거나 Wi-Fi를 연결한 뒤 다시 열어 주세요."
                     : "이 Mac과 같은 Wi-Fi에서 휴대폰 카메라로 QR을 스캔하세요. " +
                       (layout ? "가구 배치 전체를 실제 크기로 표시합니다." : "가구 한 개를 실제 크기로 표시합니다.");
+                if (layout && count > 1 && !(request is PhoneLayoutRequest))
+                    wifiHint += " 이 배치는 크기가 커서 가구를 묶음으로 다룹니다.";
                 await ShowQR("/qr.png", wifiHint);
                 Action(links, "휴대폰 링크 복사", () => { GUIUtility.systemCopyBuffer = reply.url; note.text = "휴대폰에서 열 수 있는 주소를 복사했습니다."; }, "secondary");
                 var usb = new Foldout { text = "Android USB 연결", value = false }; links.Add(usb);
@@ -114,7 +117,17 @@ public partial class RoomPrototype
 #endif
 
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
-    [Serializable] sealed class PhoneSubmission { public string name, meshBase64; public int widthMm, depthMm, heightMm; }
+    [Serializable] class PhoneSubmission { public string name, meshBase64, modelCredit; public int widthMm, depthMm, heightMm; }
+    [Serializable] sealed class PhoneLayoutRequest : PhoneSubmission { public PhoneLayout layout; }
+    [Serializable] sealed class PhoneLayout { public PhoneLayoutItem[] items; public PhoneFloor floor; }
+    [Serializable] sealed class PhoneLayoutItem {
+        public string name;
+        public int firstTriangle, triangleCount;
+        public float x, z, yaw, width, depth;
+    }
+    [Serializable] struct PhonePoint { public float x, z; }
+    [Serializable] struct PhoneRect { public float x, z, width, depth; }
+    [Serializable] sealed class PhoneFloor { public PhonePoint[] outline; public PhoneRect[] rects; }
     [Serializable] sealed class PhoneReply { public string url = "", error = ""; public bool usbOnly = false; }
     readonly SemaphoreSlim relayStart = new SemaphoreSlim(1);
     static readonly HttpClient phoneHttp = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
@@ -183,8 +196,12 @@ public partial class RoomPrototype
 
     PhoneSubmission PhoneLayoutSubmission()
     {
+        if (HasFurnitureOverlap())
+            throw new InvalidDataException("배치 편집에서 겹친 가구를 빈자리로 옮긴 뒤 다시 시도해 주세요.");
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
+        var credits = new SortedSet<string>(StringComparer.Ordinal);
+        var instances = new List<PhoneLayoutItem>();
         int count = 0;
         for (int i = 0; i < data.furniture.Count; i++) {
             var item = data.furniture[i];
@@ -192,9 +209,16 @@ public partial class RoomPrototype
             if (count >= modelIndices.Count || modelIndices[count] != i || count >= models.Count || models[count] == null)
                 throw new InvalidDataException(item.name + "의 배치가 준비되지 않았습니다. 편집 화면에서 다시 시도해 주세요.");
             Transform model = models[count].transform;
-            if (PlacedProduct(item)?.HasVisualMesh == true && model.Find("Visual mesh") == null)
+            var product = PlacedProduct(item);
+            if (!string.IsNullOrEmpty(product?.modelCredit)) credits.Add(product.modelCredit);
+            if (product?.HasVisualMesh == true && model.Find("Visual mesh") == null)
                 throw new InvalidDataException(item.name + "의 3D 모델을 불러오지 못했습니다.");
+            int first = triangles.Count / 3;
             AppendPhoneModel(model, world, vertices, triangles);
+            instances.Add(new PhoneLayoutItem {
+                name = item.name, x = item.x, z = item.z, yaw = Mathf.Repeat(item.yaw, 360),
+                width = item.w, depth = item.d, firstTriangle = first, triangleCount = triangles.Count / 3 - first
+            });
             count++;
         }
         if (count == 0)
@@ -206,12 +230,39 @@ public partial class RoomPrototype
         if (!(size.x >= .001f && size.x <= 100f && size.y >= .001f && size.y <= 100f && size.z >= .001f && size.z <= 100f))
             throw new InvalidDataException("배치의 폭·깊이·높이가 휴대폰 AR의 지원 범위(1mm~100m)를 벗어났습니다.");
         var pivot = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
-        return new PhoneSubmission {
-            name = $"가구 배치 · {count}개",
-            widthMm = Mathf.RoundToInt(size.x * 1000), depthMm = Mathf.RoundToInt(size.z * 1000),
-            heightMm = Mathf.RoundToInt(size.y * 1000),
-            meshBase64 = Convert.ToBase64String(EncodePhoneMesh(vertices, triangles, pivot))
-        };
+        PhoneSubmission payload = new PhoneSubmission();
+        if (count > 1 && count <= 512) {
+            var floor = PhoneLayoutFloor(pivot);
+            if (floor != null) {
+                foreach (var item in instances) { item.x -= pivot.x; item.z -= pivot.z; }
+                payload = new PhoneLayoutRequest { layout = new PhoneLayout { items = instances.ToArray(), floor = floor } };
+            }
+        }
+        payload.name = $"가구 배치 · {count}개";
+        payload.modelCredit = string.Join(" | ", credits);
+        payload.widthMm = Mathf.RoundToInt(size.x * 1000);
+        payload.depthMm = Mathf.RoundToInt(size.z * 1000);
+        payload.heightMm = Mathf.RoundToInt(size.y * 1000);
+        payload.meshBase64 = Convert.ToBase64String(EncodePhoneMesh(vertices, triangles, pivot));
+        return payload;
+    }
+
+    PhoneFloor PhoneLayoutFloor(Vector3 pivot)
+    {
+        // The local phone gets only the usable floor outline or occupied floor strips.
+        // No image, architecture, opening, room label or project identifier is included.
+        if (HasAnalyzedPlan) {
+            var rects = FloorplanGeometry.DisjointFloorRects(data.floorplan, 16384);
+            if (rects == null || rects.Count == 0) return null;
+            float scale = PlanScale;
+            return new PhoneFloor { rects = rects.ConvertAll(r => new PhoneRect {
+                x = r.x * scale - pivot.x, z = r.z * scale - pivot.z,
+                width = r.w * scale, depth = r.d * scale
+            }).ToArray() };
+        }
+        var outline = ManualARBoundary() ?? new[] { Vector2.zero, new Vector2(data.w, 0), new Vector2(data.w, data.d), new Vector2(0, data.d) };
+        if (outline.Length > 256) return null;
+        return new PhoneFloor { outline = Array.ConvertAll(outline, p => new PhonePoint { x = p.x - pivot.x, z = p.y - pivot.z }) };
     }
 
     static void AppendPhoneModel(Transform model, Transform frame, List<Vector3> vertices, List<int> triangles)

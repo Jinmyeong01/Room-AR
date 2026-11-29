@@ -75,6 +75,12 @@ Label { white-space: normal; flex-shrink: 0; }
 .app.ar-mode { background-color: transparent; }
 .ar-surface { background-color: var(--paper); }
 .ar-mode .status { margin: 0; padding: 0 20px 12px; }
+.ar-workspace { flex-grow: 1; min-height: 0; }
+.ar-landscape .ar-workspace { flex-direction: row; }
+.ar-landscape .ar-viewport { min-height: 0; min-width: 0; flex-basis: 0; }
+.ar-landscape .ar-workspace > .ar-controls { width: 34%; max-height: none; margin: 0 10px; }
+.ar-landscape .header { padding-top: 4px; }
+.ar-landscape .footer { padding-top: 4px; padding-bottom: 4px; }
 .ar-viewport { flex-grow: 1; min-height: 180px; }
 .ar-target { position: absolute; left: 50%; top: 50%; margin-left: -20px; margin-top: -20px; width: 40px; height: 40px; font-size: 30px; color: white; background-color: rgba(37,37,34,.65); border-radius: 20px; -unity-text-align: middle-center; }
 .ar-readout { position: absolute; left: 20px; right: 20px; bottom: 12px; color: white; background-color: rgba(37,37,34,.80); padding: 10px; border-radius: 8px; font-size: 13px; }

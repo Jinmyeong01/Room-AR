@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from phone_demo import ROOT, STYLE, SampleSessions
-from phone_ar import Handoffs, StandaloneHandler, serve_model
+from phone_ar import Handoffs, StandaloneHandler, credit_disclosure, serve_model
 
 
 def gallery_page(records):
@@ -34,7 +34,7 @@ def gallery_page(records):
             cards.append(f'<article><h3>{name}</h3><p>폭 {width} × 깊이 {depth} × 높이 {height} mm</p>'
                          f'<a class="action" rel="ar" href="{folder}/model.usdz#allowsContentScaling=0">'
                          f'{quicklook_icon}iPhone에서 배치</a> '
-                         f'<a class="action android" href="{folder}/android.html">Android에서 배치</a></article>')
+                         f'<a class="action android" href="{folder}/android.html">Android에서 배치</a>{credit_disclosure(product["modelCredit"])}</article>')
         sections.append(f'<section id="group-{i}"><h2>{label}</h2>{"".join(cards)}</section>')
     return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
@@ -42,8 +42,8 @@ def gallery_page(records):
             'article+article{border-top:1px solid #d2d9d1;margin-top:16px;padding-top:12px}h3{margin:6px 0}'
             'a.action{gap:7px}.action.android{background:#dfece4;color:#16583e}nav{line-height:2.3}</style>'
             f'<main><h1>내 방에 가구 놓기</h1><p>가구 {len(records)}종 중 한 개를 선택하세요. '
-            'iPhone은 Safari, Android는 Chrome에서 열고 카메라로 바닥을 비춰 주세요.</p>'
-            '<nav aria-label="가구 종류">' + ' · '.join(navigation) + '</nav>' + ''.join(sections) + '</main></html>')
+            'iPhone은 Safari에서 열고 방향 고정을 해제한 뒤 휴대폰을 돌려 보세요. Android는 Chrome에서 카메라 화면 방향을 선택하세요.</p>'
+            '<nav aria-label="가구 종류">' + ' · '.join(navigation) + '</nav>' + ''.join(sections) + '<footer><a href="FurnitureDesignNotices.txt">공개 디자인 원작자와 라이선스 전문</a></footer></main></html>')
 
 
 def export_gallery(destination):
@@ -64,8 +64,10 @@ def export_gallery(destination):
             (folder / "model.usdz").write_bytes(session.package)
             (folder / "mesh.rmv").write_bytes(session.mesh)
             (folder / "android.html").write_bytes(android_page)
-            details = {key: record[key] for key in ("name", "widthMm", "depthMm", "heightMm")}
+            details = {key: record[key] for key in ("name", "widthMm", "depthMm", "heightMm", "modelCredit")}
             (folder / "details.json").write_text(json.dumps(details, ensure_ascii=False), encoding="utf-8")
+        notices = ROOT / "app/Assets/StreamingAssets/FurnitureDesignNotices.txt"
+        (root / notices.name).write_bytes(notices.read_bytes())
         (root / "index.html").write_text(gallery_page(sessions.records.values()), encoding="utf-8")
         root.rename(destination)
     return len(sessions.records)
@@ -82,7 +84,8 @@ class GalleryHandler(StandaloneHandler):
         if file.suffix == ".usdz":
             serve_model(self, content)
         else:
-            mime = {".html": "text/html; charset=utf-8", ".json": "application/json", ".rmv": "application/octet-stream"}
+            mime = {".html": "text/html; charset=utf-8", ".json": "application/json", ".rmv": "application/octet-stream",
+                    ".txt": "text/plain; charset=utf-8"}
             self._send(200, mime[file.suffix], content)
 
     do_HEAD = do_GET

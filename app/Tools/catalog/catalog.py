@@ -55,7 +55,12 @@ def with_visual_models(products, overlay_path):
             existing = by_id[visual['id']]
             if existing.get('source') != visual['source']:
                 raise ValueError('Visual model product URL changed: ' + visual['id'])
-            existing.update({key: visual[key] for key in fields})
+            if visual.get('designLibrary'):
+                if existing.get('designFile') != visual['designFile']:
+                    raise ValueError('Conflicting design identity: ' + visual['id'])
+                existing.update(visual)
+            else:
+                existing.update({key: visual[key] for key in fields})
         else:
             existing = dict(visual)
             products.append(existing)
