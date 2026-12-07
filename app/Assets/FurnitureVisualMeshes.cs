@@ -80,9 +80,11 @@ public static class FurnitureVisualMeshes
         g.AddComponent<MeshFilter>().sharedMesh = mesh;
         var renderer = g.AddComponent<MeshRenderer>();
         var appearance = FurnitureAppearance.ForMesh(product.visualMeshSha256);
-        if (appearance != null && appearance.Colors.Length == mesh.subMeshCount) {
-            var surfaces = new Material[appearance.Colors.Length];
-            for (int i = 0; i < surfaces.Length; i++) surfaces[i] = SurfaceMaterial(material, appearance.Colors[i]);
+        bool uniform = product.TryGetModelColor(out var swatch);
+        if (uniform || (appearance != null && appearance.Colors.Length == mesh.subMeshCount)) {
+            var surfaces = new Material[mesh.subMeshCount];
+            for (int i = 0; i < surfaces.Length; i++)
+                surfaces[i] = SurfaceMaterial(material, uniform ? (Color32)swatch : appearance.Colors[i]);
             renderer.sharedMaterials = surfaces;
             if (warning) SetTint(renderer, color);
         } else ApplyMaterial(renderer, material, color);

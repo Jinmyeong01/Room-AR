@@ -19,7 +19,7 @@ public sealed class PhoneARBuild : BuildPlayerProcessor
         }
         context.AddAdditionalPathToStreamingAssets(Path.Combine(Application.dataPath, "Resources/FurnitureAppearances.json"), "PhoneAR/FurnitureAppearances.json");
         foreach (string file in new[] { "desktop_registry.py", "registry.py", "registry_store.py", "demo_mesh.py",
-                                       "seller_source.py", "seller_web.py", "seller.html", "buyer.html", "roles.html", "floorplan_service.py",
+                                       "seller_source.py", "seller_web.py", "seller_inquiries.py", "seller.html", "buyer.html", "roles.html", "floorplan_service.py",
                                        "buyer_models.py", "buyer_photo.html", "mesh-preview.js", "developer.html", "open_developer.py", "campus_desktop.py",
                                        "trellis_jobs.py", "trellis_backend.py", "seller_worker.py", "prepare_trellis_mesh.py", "photo_to_3d.py" }) {
             context.AddAdditionalPathToStreamingAssets(Path.Combine(folder, file), "PhoneAR/" + file);

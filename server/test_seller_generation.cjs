@@ -13,7 +13,8 @@ async function main() {
     mesh.writeFloatLE(1, 24); mesh.writeFloatLE(1, 40);
     mesh.writeUInt32LE(1, 52); mesh.writeUInt32LE(2, 56);
     let draft, jobs = 0, approved = false, state = 'idle', storedMesh = '', unavailable = true;
-    let pauseStatus, staleRequested;
+    let pauseStatus, staleRequested, shadedFace;
+    const inquiries=[];
     const json = (value, status = 200) => Response.json(value, { status });
     const dom = new JSDOM(fs.readFileSync(path.join(__dirname, 'seller.html'), 'utf8'), {
         url: 'https://shop.example/seller', runScripts: 'dangerously', pretendToBeVisual: true,
@@ -22,7 +23,7 @@ async function main() {
             w.URL.revokeObjectURL = () => {};
             w.HTMLElement.prototype.scrollIntoView = () => {};
             w.HTMLCanvasElement.prototype.getContext = () => ({
-                clearRect() {}, beginPath() {}, lineTo() {}, moveTo() {}, closePath() {}, fill() {}
+                clearRect() {}, beginPath() {}, lineTo() {}, moveTo() {}, closePath() {}, fill() {shadedFace=this.fillStyle}
             });
             w.fetch = async (url, { method, body, headers }) => {
                 assert.equal(headers.Authorization, 'Bearer test-key');
@@ -56,9 +57,19 @@ async function main() {
                     headers: { 'Content-Type': 'image/png', ETag: '"' + photoSha256 + '"' }
                 });
                 if (endpoint === route + '/mesh') return new Response(mesh, { headers: { 'Content-Type': 'application/octet-stream', ETag: '"' + sha + '"' } });
+                if(endpoint === route+'/inquiries') {
+                    if(method==='POST'){inquiries.push({...JSON.parse(body),reply:null});return json({sent:true},201);}
+                    return json({inquiries});
+                }
                 if (endpoint === route + '/approve') {
                     assert.equal(state, 'ready'); assert.equal(JSON.parse(body).visualMeshSha256, sha);
-                    approved = true; return json({ status: 'approved' });
+                    assert.deepEqual(JSON.parse(body), {visualMeshSha256:sha, modelColor:'#cb0011',type:'의자'});
+                    approved = true; return json({ status: 'approved',version:1 });
+                }
+                if (endpoint === route + '/presentation') {
+                    assert.equal(approved,true);
+                    assert.deepEqual(JSON.parse(body), {visualMeshSha256:sha, modelColor:'#0000ff',type:'침대',version:1});
+                    return json({version:2});
                 }
                 throw new Error('Unexpected call ' + endpoint);
             };
@@ -116,7 +127,29 @@ async function main() {
         hit('refresh'); await until(() => !w.eval('active') && el('drafts').querySelector('button'), 'reopen ready draft');
         el('drafts').querySelector('button').click();
         await until(() => !el('approve').disabled, 'resume ready draft');
-        hit('approve'); await until(() => approved, 'seller-approved exact version');
+        const wheel=el('colorWheel');
+        wheel.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+        el('brightness').value=100; el('brightness').dispatchEvent(new w.Event('input'));
+        w.updateWheel({clientX:100,clientY:50});
+        assert.equal(el('nativeColor').value,'#ff0000');
+        assert.match(shadedFace,/^rgb\([1-9]\d*,0,0\)$/);
+        el('nativeColor').value='#cb0011';
+        el('nativeColor').dispatchEvent(new w.Event('input'));
+        assert.equal(el('presentation').hidden, false);
+        await w.pollModel();
+        assert.equal(el('nativeColor').value,'#cb0011');
+        hit('approve'); await until(() => approved && !el('savePresentation').hidden, 'seller-approved exact version');
+        assert.ok(el('buyerCategory').href.endsWith('type='+encodeURIComponent('의자')));
+        el('reviewType').value='침대';
+        el('nativeColor').value='#0000ff';
+        el('nativeColor').dispatchEvent(new w.Event('input'));
+        hit('savePresentation');
+        await until(() => el('buyerCategory').href.endsWith('type='+encodeURIComponent('침대')), 'published category/color change');
+        hit('askDeveloper'); await until(()=>!w.eval('active')&&!el('inquiryPanel').hidden,'inquiry panel');
+        el('question').value='실측에 맞게 보이나요?'; hit('sendInquiry');
+        await until(()=>el('inquiryList').textContent.includes('답변 대기 중'),'seller asks after publishing');
+        inquiries[0].reply='치수를 확인했습니다.'; hit('refreshInquiries');
+        await until(()=>el('inquiryList').textContent.includes(inquiries[0].reply),'developer response arrives');
         console.log('PASS seller image upload, GPU outage, single enqueue, private generation, retained-photo retry, verified preview, stale polling and explicit approval');
     } finally {
         dom.window.close();

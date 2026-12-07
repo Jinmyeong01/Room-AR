@@ -1,14 +1,107 @@
 <!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Room-AR · 가구 찾기</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#162d27;font:16px/1.55 system-ui,sans-serif}header{padding:18px max(5vw,20px);background:#123e35;color:white}header b{font-size:22px;margin-right:20px}main{max-width:710px;margin:40px auto;padding:0 20px}label{display:block;font-weight:600;margin:14px 0 4px}input,select{width:100%;padding:12px;border:1px solid #9eafa6;border-radius:8px;font:inherit;color:inherit;background:white}button,.ar{background:#195c49;color:#fff;border:0;border-radius:7px;padding:10px 16px;margin:10px 4px 0 0;cursor:pointer;font:inherit;text-decoration:none;display:inline-block}article{background:white;padding:20px;border:1px solid #c5d2c9;margin-top:14px;border-radius:10px}h1,h2{margin:0 0 8px}small{display:block;color:#566a60}output{display:block;margin-top:16px}a img{width:18px;height:18px;vertical-align:middle;margin-right:6px}</style>
-<header><b>Room-AR</b>구매자용 데모</header><main><a href="/">역할 선택</a><h1>가구 찾기</h1><p><a class="ar" href="/buyer/photo">내 사진으로 3D · AR 보기</a></p><label for="example">테스트할 상품</label><select id="example"><option value="">링크 직접 입력</option></select><label for="url">상품 링크</label><input id="url" type="url" placeholder="https://…"><button id="find">가구 찾기</button><output aria-live="polite" id="status"></output><div id="results"></div></main>
-<script>
-const $=id=>document.getElementById(id);let current=0;const samples=__ROOM_AR_EXAMPLES__;
-for(const p of samples){$('example').add(new Option(p.name,p.source))}
-function clearResult(){current++;$('results').replaceChildren();$('status').textContent=''}
-$('example').onchange=()=>{clearResult();$('url').value=$('example').value};$('url').oninput=clearResult;
-$('find').onclick=async()=>{clearResult();const seq=current,url=$('url').value.trim();try{const res=await fetch('/api/products/resolve?url='+encodeURIComponent(url)),v=await res.json();if(seq!==current)return;if(!res.ok)throw Error(v.error);if(!v.products.length){$('status').textContent='아직 등록된 옵션이 없습니다.';const btn=document.createElement('button');btn.textContent='판매자에게 등록 요청 남기기';btn.onclick=async()=>{btn.disabled=true;try{let uid=localStorage.getItem('room-ar-demo-requester');if(!uid){uid=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem('room-ar-demo-requester',uid)}const r=await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,requesterId:uid})}),j=await r.json();if(seq!==current)return;if(!r.ok)throw Error(j.error);$('status').textContent='등록 요청을 접수했습니다. 이 상품을 요청한 기기 '+j.count+'대';}catch(e){if(seq===current){$('status').textContent=e.message;btn.disabled=false}}};$('results').append(btn);return}
- $('status').textContent='등록된 옵션 '+v.products.length+'개';
- for(const p of v.products){const card=document.createElement('article'),title=document.createElement('h2'),meta=document.createElement('p'),link=document.createElement('a'),img=new Image(),note=document.createElement('small');
- title.textContent=p.name;meta.textContent=(p.option||'기본 옵션')+' · 폭 '+p.widthMm+' × 깊이 '+p.depthMm+' × 높이 '+p.heightMm+' mm';
- link.className='ar';link.rel='ar';link.href='/api/products/'+encodeURIComponent(p.id)+'/model.usdz?v='+encodeURIComponent(p.visualMeshVersion);img.alt='';img.src='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"%3E%3Cpath d="m2 7 10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5m-10 5v10" fill="none" stroke="white" stroke-width="2"/%3E%3C/svg%3E';link.append(img,document.createTextNode('iPhone에서 실제 공간에 보기'));note.textContent='iPhone Safari에서 열면 한 상품을 AR로 배치할 수 있습니다. 세로 화면 방향 고정을 해제하고 휴대폰을 돌리면 가로·세로로 볼 수 있습니다. 다른 환경에서는 USDZ 파일을 받을 수 있습니다. 방 전체의 편집·저장은 Unity 데모에서 가능합니다.';card.append(title,meta,link,note);$('results').append(card)}}catch(e){if(seq===current)$('status').textContent=e.message}};
+*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#162d27;font:16px/1.55 system-ui,sans-serif}header{padding:18px max(5vw,20px);background:#123e35;color:white}header b{font-size:22px;margin-right:20px}main{max-width:710px;margin:40px auto;padding:0 20px}label{display:block;font-weight:600;margin:14px 0 4px}input,select{width:100%;padding:12px;border:1px solid #9eafa6;border-radius:8px;font:inherit;color:inherit;background:white}button,.ar{background:#195c49;color:#fff;border:0;border-radius:7px;padding:10px 16px;margin:10px 4px 0 0;cursor:pointer;font:inherit;text-decoration:none;display:inline-block}article{background:white;padding:20px;border:1px solid #c5d2c9;margin-top:14px;border-radius:10px}h1,h2{margin:0 0 8px}small{display:block;color:#566a60}output{display:block;margin-top:16px}a img{width:18px;height:18px;vertical-align:middle;margin-right:6px}section{margin:24px 0}h3{margin:0}canvas{width:100%;height:auto;touch-action:none;background:#f1f3ef;margin-top:14px}[hidden]{display:none}</style>
+<header><b>Room-AR</b>구매자용 데모</header><main><a href="/">역할 선택</a><h1>가구 찾기</h1><p><a class="ar" href="/buyer/photo">내 사진으로 3D · AR 보기</a></p>
+<section><h2>판매자가 공개한 가구</h2>
+<label for="category">가구 종류</label><select id="category"><option>의자</option><option>책상</option><option>침대</option><option>옷장</option></select>
+<button id="refresh" type="button">목록 새로고침</button><output aria-live="polite" id="catalogStatus"></output><div id="catalog"></div></section>
+<section><h2>상품 링크로 찾기</h2><label for="example">테스트할 상품</label><select id="example"><option value="">링크 직접 입력</option></select><label for="url">상품 링크</label><input id="url" type="url" placeholder="https://…"><button id="find">가구 찾기</button><output aria-live="polite" id="status"></output><div id="results"></div></section></main>
+<script src="/buyer/mesh-preview.js"></script><script>
+const $ = id => document.getElementById(id);
+const samples = __ROOM_AR_EXAMPLES__;
+for (const product of samples) $('example').add(new Option(product.name, product.source));
+const category = new URLSearchParams(location.search).get('type');
+if (Array.from($('category').options).some(o => o.value === category)) $('category').value = category;
+
+async function getJson(url, options) {
+    const response = await fetch(url, options);
+    const value = await response.json();
+    if (!response.ok) throw Error(value.error || '상품을 불러올 수 없습니다.');
+    return value;
+}
+function productCard(product) {
+    const card = document.createElement('article'), title = document.createElement('h3');
+    const meta = document.createElement('p'), previewButton = document.createElement('button');
+    const link = document.createElement('a'), icon = new Image(), canvas = document.createElement('canvas');
+    title.textContent = product.name;
+    meta.textContent = [product.type, product.option,
+        '폭 ' + product.widthMm + ' × 깊이 ' + product.depthMm + ' × 높이 ' + product.heightMm + ' mm'].filter(Boolean).join(' · ');
+    previewButton.textContent = '3D로 보기';
+    canvas.width = 580; canvas.height = 400; canvas.hidden = true;
+    canvas.tabIndex = 0; canvas.setAttribute('aria-label', product.name + ' 3D 모델, 드래그 또는 방향키로 회전');
+    const note = document.createElement('small');
+    previewButton.onclick = async () => {
+        previewButton.disabled = true;
+        try {
+            const response = await fetch(product.meshUrl);
+            if (!response.ok) throw Error('3D 모델을 불러올 수 없습니다.');
+            const preview = RoomMeshPreview(canvas);
+            preview.setMesh(await response.arrayBuffer(), {...product, heightMm: product.visualHeightMm || product.heightMm});
+            previewButton.hidden = true;
+            note.textContent = '모델을 드래그해 회전할 수 있습니다.';
+        } catch (error) { note.textContent = error.message; previewButton.disabled = false; }
+    };
+    link.className = 'ar'; link.rel = 'ar';
+    link.href = '/api/products/' + encodeURIComponent(product.id) + '/model.usdz?v=' + encodeURIComponent(product.visualMeshVersion);
+    icon.alt = '';
+    icon.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"%3E%3Cpath d="m2 7 10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5m-10 5v10" fill="none" stroke="white" stroke-width="2"/%3E%3C/svg%3E';
+    link.append(icon, document.createTextNode('iPhone에서 실제 공간에 보기'));
+    card.append(title, meta, previewButton, link, canvas, note);
+    return card;
+}
+let catalogQuery = 0;
+async function refreshCatalog() {
+    const seq = ++catalogQuery, type = $('category').value, container = $('catalog');
+    $('catalogStatus').textContent = '공개된 가구를 불러오는 중입니다.';
+    container.replaceChildren();
+    try {
+        let after = '';
+        do {
+            const params = new URLSearchParams({type, after});
+            const page = await getJson('/api/products?' + params);
+            if (seq !== catalogQuery) return;
+            container.append(...page.products.map(productCard));
+            after = page.nextCursor;
+        } while (after);
+        $('catalogStatus').textContent = container.childElementCount
+            ? type + ' ' + container.childElementCount + '개' : '이 종류에 공개된 가구가 없습니다.';
+    } catch (error) { if (seq === catalogQuery) $('catalogStatus').textContent = error.message; }
+}
+$('category').onchange = refreshCatalog;
+$('refresh').onclick = refreshCatalog;
+window.addEventListener('pageshow', refreshCatalog);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCatalog(); });
+
+let current = 0;
+function clearResult() { current++; $('results').replaceChildren(); $('status').textContent = ''; }
+$('example').onchange = () => { clearResult(); $('url').value = $('example').value; };
+$('url').oninput = clearResult;
+$('find').onclick = async () => {
+    clearResult();
+    const seq = current, url = $('url').value.trim();
+    try {
+        const result = await getJson('/api/products/resolve?url=' + encodeURIComponent(url));
+        if (seq !== current) return;
+        if (result.products.length) {
+            $('status').textContent = '등록된 옵션 ' + result.products.length + '개';
+            $('results').append(...result.products.map(productCard));
+            return;
+        }
+        $('status').textContent = '아직 등록된 옵션이 없습니다.';
+        const button = document.createElement('button');
+        button.textContent = '판매자에게 등록 요청 남기기';
+        button.onclick = async () => {
+            button.disabled = true;
+            try {
+                let requesterId = localStorage.getItem('room-ar-demo-requester');
+                if (!requesterId) {
+                    requesterId = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+                    localStorage.setItem('room-ar-demo-requester', requesterId);
+                }
+                const reply = await getJson('/api/requests', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url,requesterId})});
+                if (seq === current) $('status').textContent = '등록 요청을 접수했습니다. 이 상품을 요청한 기기 ' + reply.count + '대';
+            } catch (error) { if (seq === current) { $('status').textContent = error.message; button.disabled = false; } }
+        };
+        $('results').append(button);
+    } catch (error) { if (seq === current) $('status').textContent = error.message; }
+};
 </script></html>

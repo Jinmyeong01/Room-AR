@@ -1,5 +1,6 @@
 """Test photo upload, asynchronous handoff, and approval without requiring a GPU."""
 from hashlib import sha256
+from email.message import Message
 import http.client
 import json
 import socket
@@ -115,7 +116,7 @@ class PhotoJobTests(unittest.TestCase):
         token = "test-seller-key"
         image = self.image()
 
-        def request(method, target, authorized=True, data=None):
+        def request(method, target, authorized=True, data=None, mime="image/png"):
             left, right = socket.socketpair()
             def serve():
                 with right:
@@ -126,7 +127,7 @@ class PhotoJobTests(unittest.TestCase):
             connection.sock = left
             headers = {"Authorization": "Bearer " + token} if authorized else {}
             try:
-                connection.request(method, target, data, {**headers, "Content-Type": "image/png"})
+                connection.request(method, target, data, {**headers, "Content-Type": mime})
                 with connection.getresponse() as response:
                     return response.status, response.getheader("ETag"), response.read()
             finally:
@@ -145,6 +146,32 @@ class PhotoJobTests(unittest.TestCase):
         self.assertEqual(request("GET", path + "/photo"), (200, '"' + sha256(image).hexdigest() + '"', image))
         self.assertEqual(json.loads(request("GET", path)[2])["state"], "failed")
 
+        photos = ["https://www.ikea.com/kr/ko/images/products/desk__front_s5.jpg",
+                  "https://www.ikea.com/kr/ko/images/products/desk__side_s5.jpg"]
+        other = "https://shop.example/desk.jpg"
+        self.ident = self.store.draft({"source": self.url, "name": "가져온 사진", "option": "선택", "type": "책상",
+                                "widthMm": 1000, "depthMm": 500, "heightMm": 700, "photos": [*photos, other]})["id"]
+        path = f"/api/seller/drafts/{self.ident}/generation"
+        def select(url, authorized=True):
+            return request("POST", path, authorized, json.dumps({"photoUrl": url}), "application/json")
+        with patch("seller_source.build_opener") as build:
+            self.assertEqual(select(photos[0], False)[0], 401)
+            self.assertEqual(select(photos[0].replace("front", "absent"))[0], 400)
+            self.assertEqual(select(other)[0], 400)
+            build.assert_not_called()
+            remote = BytesIO(self.image("blue"))
+            remote.headers = Message()
+            remote.headers["Content-Type"] = "image/png"
+            original = remote.getvalue()
+            build.return_value.open.return_value = remote
+            with patch("trellis_jobs.run", side_effect=RuntimeError("test end")), self.assertLogs(level="ERROR"):
+                code, _, body = select(photos[1])
+                self.assertEqual(code, 202)
+                self.assertEqual(json.loads(body)["photoSha256"], sha256(original).hexdigest())
+                self.until(queue, "failed")
+            self.assertEqual(build.return_value.open.call_args.args[0].full_url, photos[1])
+            self.assertEqual(request("GET", path + "/photo")[2], original)
+
     def test_missing_config_and_bad_uploads_do_not_start_jobs(self):
         queue = self.queue()
         with patch("trellis_jobs.backend_config", side_effect=ValueError("GPU 미설정")):
@@ -154,6 +181,26 @@ class PhotoJobTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 queue.submit(self.ident, raw, mime)
         self.assertEqual(queue.status(self.ident)["state"], "idle")
+
+    def test_avif_keeps_original_bytes_and_uses_detected_mime(self):
+        Image.init()
+        if "AVIF" not in Image.SAVE:
+            self.skipTest("Requires Pillow's AVIF codec")
+        output = BytesIO()
+        Image.new("RGB", (24, 24), "green").save(output, format="AVIF")
+        raw = output.getvalue()
+        digest = sha256(raw).hexdigest()
+        queue = GenerationQueue(self.store, start_worker=False)
+        self.addCleanup(queue.close)
+        for mime in ("image/jpeg", "image/avif"):
+            self.assertEqual(queue.submit(self.ident, raw, mime)["photoSha256"], digest)
+            self.assertEqual(queue.photo(self.ident), ("image/avif", raw, digest))
+        with self.assertRaises(ValueError):
+            queue.submit(self.ident, raw[:40], "image/avif")
+        with patch.dict(Image.OPEN):
+            del Image.OPEN["AVIF"]
+            with self.assertRaisesRegex(ValueError, "PNG 또는 JPEG"):
+                queue.submit(self.ident, raw, "image/jpeg")
 
     def test_failure_and_interruption_are_retryable_and_never_substitute_a_demo(self):
         queue = self.queue()

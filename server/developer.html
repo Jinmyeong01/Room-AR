@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>구매자 알림 · Room-AR</title>
+<title>개발자 알림함 · Room-AR</title>
 <style>
 :root {color-scheme:light;--ink:#1c3029;--green:#1b5947;--line:#cdd8d1;--muted:#54675e}
 * {box-sizing:border-box}
@@ -22,6 +22,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .titlebar,.actions {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .actions {justify-content:flex-start}
 .panel {border:1px solid var(--line);border-radius:12px;padding:18px;background:#fff}
+#sellerInbox {margin-top:16px}#sellerInbox select{max-width:100%;font:inherit;padding:6px}
+#sellerInbox p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
 #login {max-width:480px;margin:18px 0}
 #login input,textarea {display:block;width:100%;border:1px solid #9aada1;border-radius:6px;padding:8px 10px;margin:4px 0 12px}
 #workspace {display:grid;grid-template-columns:minmax(225px,.7fr) minmax(0,1.5fr);align-items:start;gap:16px;margin-top:16px}
@@ -51,12 +53,19 @@ canvas {touch-action:none}
 <body>
 <header>Room-AR · 개발자</header>
 <main>
-<div class="titlebar"><h1>구매자 알림</h1><div class="actions" id="controls" hidden><button id="alerts" type="button" hidden>데스크톱 알림 켜기</button><button id="refresh" type="button">새로고침</button><button id="logout" type="button">잠금</button></div></div>
+<div class="titlebar"><h1>개발자 알림함</h1><div class="actions" id="controls" hidden><button id="alerts" type="button" hidden>데스크톱 알림 켜기</button><button id="refresh" type="button">새로고침</button><button id="logout" type="button">잠금</button></div></div>
 <form class="panel" id="login">
 <label for="key">개발자 키</label><input id="key" type="password" autocomplete="off" required>
 <button class="primary">알림함 열기</button>
 </form>
 <p id="status" role="status" class="notice"></p>
+<section class="panel" id="sellerInbox" hidden><h2 id="sellerCount">판매자 문의</h2>
+<p id="sellerEmpty">접수된 판매자 문의가 없습니다.</p>
+<div id="sellerTicket" hidden><label>상품과 문의 <select id="sellerSelect"></select></label>
+<p id="sellerQuestion"></p><p id="sellerAnswer"></p>
+<form id="sellerReply"><label for="replyText">판매자에게 보낼 답변</label>
+<textarea id="replyText" rows="2" required maxlength="1000"></textarea><button class="primary">답변 보내기</button></form>
+</div></section>
 <div id="workspace" hidden>
 <section class="panel" aria-label="구매자 요청 목록"><h2 id="queueTitle">알림 목록</h2><p id="empty" class="notice" hidden>접수된 알림이 없습니다.</p><ul id="notifications"></ul></section>
 <section class="panel" id="detail" aria-label="요청 상세" hidden>
@@ -92,6 +101,7 @@ function status(text, error = false) {
 }
 function showWorkspace(show) {
     el('workspace').hidden = el('controls').hidden = !show;
+    el('sellerInbox').hidden=!show;
     el('login').hidden = show;
 }
 function clearDetail() {
@@ -110,6 +120,7 @@ function lock() {
     epoch++; listVersion++; fetchingList = false; uploading = false;
     token = ''; items = []; hasList = false; el('key').value = '';
     clearDetail(); el('notifications').replaceChildren();
+    inquiries=[]; showTicketList([]);
     for (const id of ['itemName','itemMeta','note','reply']) el(id).textContent = '';
     document.title = baseTitle; showWorkspace(false); status('');
 }
@@ -227,7 +238,7 @@ async function refresh(manual = false) {
     const version = ++listVersion, current = epoch;
     fetchingList = true;
     try {
-        const data = await (await api(base)).json();
+        const [data, sellerData] = await Promise.all([api(base).then(r=>r.json()),api(inquiryPath).then(r=>r.json())]);
         if (version !== listVersion || current !== epoch || uploading) return;
         const old = active, previous = items;
         items = data.requests;
@@ -235,12 +246,20 @@ async function refresh(manual = false) {
         const changed = next && (!old || old.id !== next.id || old.revision !== next.revision ||
             old.state !== next.state || old.updatedAt !== next.updatedAt || old.visualMeshSha256 !== next.visualMeshSha256);
         const incoming = hasList ? newEvents(previous,items) : [];
+        const fresh=hasList ? sellerData.inquiries.filter(item=>!inquiries.some(old=>old.id===item.id)) : [];
+        showTicketList(sellerData.inquiries);
         hasList = true; alertControl();
         showWorkspace(true);
         if (changed) openItem(next);
         else if (!next) clearDetail();
         renderList();
-        if (incoming.length) announce(incoming);
+        if(fresh.length){
+            const message='새 판매자 문의 '+fresh.length+'건';
+            status(message);
+            if(desktopAlerts&&document.hidden){
+                try{new Notification('Room-AR 판매자 문의',{body:message})}catch{}
+            }
+        } else if (incoming.length) announce(incoming);
         else if (manual) status('최신 알림을 확인했습니다.');
     } catch (error) {if (current === epoch && version === listVersion) status(error.message, true)}
     finally {if (version === listVersion) fetchingList = false}
@@ -288,6 +307,44 @@ el('correction').onsubmit = async event => {
         }
         el('replacement').disabled = el('response').disabled = el('export').disabled = false;
     }
+};
+const inquiryPath='/api/developer/seller-inquiries';
+let inquiries=[];
+function showTicketList(rows){
+    const select=el('sellerSelect'), old=select.value;
+    if(rows.length===0||JSON.stringify(rows)!==JSON.stringify(inquiries)){
+        select.replaceChildren();
+        for(const row of rows){
+            const option=document.createElement('option');
+            option.value=row.id;option.textContent=[row.reply?'답변 완료':'답변 대기',row.type,row.name,row.option].filter(Boolean).join(' · ');
+            select.append(option);
+        }
+        if(rows.some(i=>i.id===old)) select.value=old;
+    }
+    inquiries=rows;
+    const pending=rows.filter(row=>!row.reply).length;
+    el('sellerCount').textContent=pending?'판매자 문의 · 답변 대기 '+pending+'건':'판매자 문의';
+    el('sellerEmpty').hidden=!!rows.length; el('sellerTicket').hidden=!rows.length;
+    if(old!==select.value||!rows.length) el('replyText').value='';
+    showTicket();
+}
+function showTicket(){
+    const row=inquiries.find(i=>i.id===el('sellerSelect').value);
+    el('sellerQuestion').textContent=row?.question||'';
+    el('sellerAnswer').textContent=row?.reply?'보낸 답변 · '+row.reply:'';
+    el('sellerReply').hidden=!row||!!row.reply;
+}
+el('sellerSelect').onchange=()=>{el('replyText').value='';showTicket()};
+el('sellerReply').onsubmit=async event=>{
+    event.preventDefault();
+    const id=el('sellerSelect').value, reply=el('replyText').value.trim(), button=event.currentTarget.querySelector('button'), current=epoch;
+    if(!id||!reply||button.disabled)return;
+    button.disabled=true;
+    try {
+        await api(inquiryPath+'/'+id+'/reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reply})});
+        if(current===epoch){if(el('sellerSelect').value===id) el('replyText').value='';await refresh(true);}
+    }catch(error){if(current===epoch) status(error.message,true)}
+    finally{button.disabled=false}
 };
 token = new URLSearchParams(location.hash.slice(1)).get('token') || '';
 if (location.hash) history.replaceState(null,'',location.pathname);

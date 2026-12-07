@@ -75,6 +75,30 @@ class BuyerWorkflow(unittest.TestCase):
             connection.close()
             thread.join(3)
 
+    def test_seller_inquiry_before_and_after_publication(self):
+        from test_registry import BODY, model
+        draft = self.store.draft(BODY)["id"]
+        path = "/api/seller/drafts/"+draft+"/inquiries"
+        inbox = "/api/developer/seller-inquiries"
+        def ask(text):
+            return self.http("POST", path, {"question":text}, token="seller-test")[0]
+        self.assertEqual(ask("좌판 높이를 확인해 주세요."), 201)
+        self.assertEqual(self.http("GET", inbox, token="seller-test")[0],401)
+        self.assertEqual(self.http("GET", path)[0],401)
+        row = self.http("GET", inbox, token=self.admin)[1]["inquiries"][0]
+        self.assertEqual(row["draft"],draft)
+        reply = inbox+"/"+row["id"]+"/reply"
+        self.assertEqual(self.http("POST", reply, {"reply":"확인했습니다."}, token=self.admin)[0],200)
+        self.assertEqual(self.http("GET", path, token="seller-test")[1]["inquiries"][0]["reply"],"확인했습니다.")
+        digest = self.store.put_mesh(draft,model())["visualMeshSha256"]
+        self.store.approve(draft,digest)
+        self.assertEqual(ask("공개된 색상도 바꿀 수 있나요?"),201)
+        self.assertEqual(ask("   "),400)
+        proposed = self.store.draft(BODY)["id"]
+        later_path = "/api/seller/drafts/"+proposed+"/inquiries"
+        self.assertEqual(len(self.http("GET", later_path, token="seller-test")[1]["inquiries"]),2)
+        self.assertNotIn("question", self.store.resolve(BODY["source"])["products"][0])
+
     def fixture(self,path,config):
         glb = path/"raw_model.glb"
         trimesh.creation.box(extents=(1,.5,.25)).export(glb)

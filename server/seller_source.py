@@ -1,11 +1,14 @@
 """Seller-side extraction for the published option of an IKEA Korea product."""
 import json
+import os
 import re
+import ssl
+import sys
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler
 from urllib.error import URLError
 
 SAMPLES = Path(__file__).parent / "demo_assets" / "products.json"
@@ -110,13 +113,48 @@ def parse_page(url, text):
         photo = item.get("contentUrl") or item.get("url") if isinstance(item,dict) else item
         if isinstance(photo,str) and urlsplit(photo).netloc == "www.ikea.com" and urlsplit(photo).scheme == "https" and photo not in photos:
             photos.append(photo)
+    convertible = "-sofa-bed-" in urlsplit(url).path or "소파베드" in (product.get("name") or "")
+    measured_parts = {"seatMm": dims.get("시트 높이"), "seatWidthMm": dims.get("시트 폭"),
+                      "seatDepthMm": dims.get("시트 깊이")}
     return dict(source=url, name=product.get("name",""), type=kind, option=product.get("color") or sku,
+                categoryChoices=["의자", "침대"] if convertible else [],
+                **{k:v for k,v in measured_parts.items() if v},
                 widthMm=width,depthMm=depth,heightMm=dims.get("높이") or (dims.get("침대 머리판 높이") if kind=="침대" else None),
                 photos=photos[:8],article=sku)
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+PRODUCT_PHOTO = re.compile(r"https://www\.ikea\.com/[a-z]{2}/[a-z]{2}/images/products/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|avif)(?:\?f=[a-z]{1,3})?")
+
+def download_product_photo(draft, url, limit, allowed_types):
+    if not isinstance(url, str) or url not in draft["photos"] or not PRODUCT_PHOTO.fullmatch(url):
+        raise ValueError("상품에서 가져온 사진을 선택하거나 사진 파일을 직접 올려 주세요.")
+    request = Request(url, headers={"User-Agent":"Room-AR seller catalog demo/1.0",
+                                    "Accept":", ".join(sorted(allowed_types))})
+    opener = build_opener(NoRedirect(), HTTPSHandler(context=product_tls_context()))
+    try:
+        with opener.open(request, timeout=8) as response:
+            mime = response.headers.get_content_type()
+            if mime not in allowed_types:
+                raise ValueError("선택한 상품 사진의 파일 형식을 읽을 수 없습니다. 다른 사진을 선택해 주세요.")
+            raw = response.read(limit + 1)
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ValueError("선택한 상품 사진을 불러오지 못했습니다. 다른 사진을 고르거나 직접 올려 주세요.") from exc
+    if not raw or len(raw) > limit:
+        raise ValueError("8 MB 이하의 상품 사진을 선택해 주세요.")
+    return raw, mime
+
+def product_tls_context():
+    # A bundled python.org installation on Mac can lack its OpenSSL CA bundle.
+    # Use the macOS trust roots in this case, keeping HTTPS verification enabled.
+    if sys.platform == "darwin" and not any(os.environ.get(key) for key in ("SSL_CERT_FILE", "SSL_CERT_DIR")):
+        roots = ssl.get_default_verify_paths()
+        system_bundle = Path("/etc/ssl/cert.pem")
+        if not (roots.cafile or roots.capath) and system_bundle.is_file():
+            return ssl.create_default_context(cafile=str(system_bundle))
+    return ssl.create_default_context()
 
 def inspect_product(url):
     sku = product_key(url)
@@ -128,7 +166,8 @@ def inspect_product(url):
                 return {**row["snapshot"], "source":url, "dataSource":"실험 때 저장한 상품 페이지"}
     request = Request(url, headers={"User-Agent":"Room-AR seller catalog demo/1.0", "Accept":"text/html"})
     try:
-        with build_opener(NoRedirect()).open(request,timeout=8) as response:
+        opener = build_opener(NoRedirect(), HTTPSHandler(context=product_tls_context()))
+        with opener.open(request,timeout=8) as response:
             raw = response.read(4 * 1024 * 1024 + 1)
             if len(raw) > 4 * 1024 * 1024:
                 raise ValueError("상품 페이지가 너무 큽니다.")
