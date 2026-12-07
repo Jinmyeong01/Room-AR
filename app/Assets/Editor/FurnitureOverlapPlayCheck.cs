@@ -10,7 +10,7 @@ public static partial class LightweightMeshPlayCheck
         yield return ChooseCatalogFurniture(Product("DESK-001"));
         var first = Data.furniture[0];
         FurnitureDetails(true); Press("위치 · 회전"); yield return Wait();
-        Pose(2, 4, 0); yield return Wait();
+        Pose(2, 4, 0); FurnitureDetails(false); yield return Wait();
         yield return ChooseCatalogFurniture(Product("DESK-002"));
         var second = Data.furniture[1];
         FurnitureDetails(true);
@@ -24,11 +24,11 @@ public static partial class LightweightMeshPlayCheck
         Number("세로 Z (m)", touching - .01f); yield return Wait();
         Require(Mathf.Approximately(second.z, touching) && Mathf.Approximately(Root.Q<FloatField>("세로 Z (m)").value, touching),
             "An overlapping numeric edit restores its field and committed coordinate");
-        Number("세로 Z (m)", 4.65f);
+        Number("세로 Z (m)", 4.65f); FurnitureDetails(false);
         Press("기기에 저장"); yield return Wait();
         string saved = JsonUtility.ToJson(Data);
 
-        Press("+15°"); Press("+90°"); Number("회전 (°)", 45f);
+        Press("+15°"); FurnitureDetails(true); Press("+90°"); Number("회전 (°)", 45f);
         Root.Q<Slider>("furniture-rotation").value = 90;
         Require(JsonUtility.ToJson(Data) == saved && !Get<bool>("dirty") && Root.Q<Slider>("furniture-rotation").value == 0,
             "Buttons, numeric angle and slider all reject rotations into a neighbor");
@@ -47,6 +47,7 @@ public static partial class LightweightMeshPlayCheck
         Press("크기"); yield return Wait(); Press("상품 기본 크기로 복원"); yield return Wait();
         Press("위치 · 회전"); yield return Wait();
 
+        FurnitureDetails(false);
         foreach (var mode in new[] { "3D", "평면" }) {
             Press(mode); yield return Wait();
             Press("기기에 저장"); yield return Wait();
@@ -64,11 +65,12 @@ public static partial class LightweightMeshPlayCheck
                 mode + " rejects an overlapping drop and restores the visible model");
         }
 
-        Press("가상 제거"); yield return Wait();
+        FurnitureDetails(true); Press("가상 제거"); yield return Wait();
         Pose(first.x, first.z, 0); yield return Wait();
         Press("가구 복원"); yield return Wait();
         Require(second.removed, "Restoring a hidden desk onto another desk is blocked");
         Number("세로 Z (m)", first.z + 2); Press("가구 복원"); yield return Wait();
         Require(!second.removed && !Invoke<bool>("OverlapsPlacedFurniture", second), "The hidden desk can be repositioned then restored");
+        FurnitureDetails(false);
     }
 }

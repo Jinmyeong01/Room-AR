@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 [Serializable] public class FurnitureData { public string catalogId, registeredMeshSha256; public int registeredWidthMm, registeredDepthMm, registeredHeightMm; public string id=Guid.NewGuid().ToString(), name="책상", type="책상"; public float w=1.2f,d=.6f,h=.75f,x=1,z=1,yaw; public bool removed; }
-[Serializable] public class RoomData { public int schemaVersion=1,layoutRevision=1,arRevision; public string projectId=Guid.NewGuid().ToString(),name="내 방",roomInput="manual",planImageBase64="",planImageName="",selectedPlanRoom=""; public float w=4,d=3,h=2.4f; public Vector3 alternateRoomSize; public bool planScaleConfirmed; public AnalyzedFloorplan floorplan; public ManualRoomData manualRoom; public List<FurnitureData> furniture=new(); }
+[Serializable] public class RoomData { public int schemaVersion=1,layoutRevision=1,arRevision; public string projectId=Guid.NewGuid().ToString(),name="내 방",roomInput="manual",planImageBase64="",planImageName="",selectedPlanRoom=""; public float w=4,d=3,h=2.4f; public Vector3 alternateRoomSize; public bool planScaleConfirmed, bundledPlanReference; public string planWidthRoomId; public AnalyzedFloorplan floorplan; public ManualRoomData manualRoom; public List<FurnitureData> furniture=new(); }
 public partial class RoomPrototype:MonoBehaviour {
  RoomData data=new(); VisualElement root,body; Label status; Transform world; Camera cam; int screen=1,selected; bool dirty,top; string message="치수를 입력해 방을 만들어 보세요."; readonly List<GameObject> models=new();
  string PathName=>Path.Combine(Application.persistentDataPath,data.projectId+".json");
@@ -58,10 +58,10 @@ public partial class RoomPrototype:MonoBehaviour {
    g.transform.localPosition=singleAR?Vector3.zero:new Vector3(f.x,0,f.z);
    g.transform.localRotation=Quaternion.Euler(0,singleAR?singleFurnitureYaw:f.yaw,0);
    models.Add(g);modelIndices.Add(index);
-   if(screen==4 && !FurnitureInsideRoom(f))outsidePreviewFurniture.Add(f);
+   if(EditableRoomPreview && !FurnitureInsideRoom(f))outsidePreviewFurniture.Add(f);
    var col=FurnitureTint(f);
    var product=PlacedProduct(f);
-   if(FurnitureVisualMeshes.TryAttach(g.transform,f,product,furnitureMaterial,col,out var error))continue;
+   if(FurnitureVisualMeshes.TryAttach(g.transform,f,product,furnitureMaterial,col,out var error,FurnitureWarning(f)))continue;
    if(product!=null&&product.HasVisualMesh)message=f.name+": 3D 모델을 불러오지 못해 기본 형상으로 표시합니다.";
    foreach(var part in FurniturePart.Shape(f))Cube(g.transform,part.center,part.size,col,part.round);
   }

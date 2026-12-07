@@ -28,6 +28,21 @@ public class UIReviewCapture : MonoBehaviour
     object Call(string name, params object[] args) => typeof(RoomPrototype).GetMethod(name, Private).Invoke(app, args);
     void Set(string name, object value) => typeof(RoomPrototype).GetField(name, Private).SetValue(app, value);
     object Get(string name) => typeof(RoomPrototype).GetField(name, Private).GetValue(app);
+    void PressControl(string text)
+    {
+        var root = (VisualElement)Get("root");
+        var button = root.Query<Button>().ToList().Find(b => b.text == text);
+        Require(button != null, "Control present: " + text);
+        PressControl(button);
+    }
+    void PressControl(Button button)
+    {
+        button.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(button);
+        button.Focus();
+        using var ev = NavigationSubmitEvent.GetPooled();
+        ev.target = button;
+        button.SendEvent(ev);
+    }
     IEnumerator Start()
     {
         Directory.CreateDirectory(output);
@@ -40,29 +55,33 @@ public class UIReviewCapture : MonoBehaviour
         Call("Go", 1); yield return Shot("01-projects");
         var data = new RoomData { name = "나의 작업실" };
         data.furniture.Add(new FurnitureData());
-        data.furniture.Add(new FurnitureData { name = "의자", type = "의자", w = .5f, d = .5f, h = .85f, x = 1, z = 1.8f });
+        data.furniture.Add(new FurnitureData { name = "의자", type = "의자", w = .5f, d = .5f, h = .85f, x = 3f, z = 2.4f });
         Set("data", data); Set("dirty", true);
         Call("Go", 2); yield return Shot("02-room");
         Call("Go", 3); yield return Shot("03-furniture");
-        Call("Go", 4); yield return Shot("04-editor");
+        PressControl("배치 편집으로"); yield return Shot("04-editor");
         var editorBody = (VisualElement)Get("body");
         var editorScroll = editorBody.GetFirstAncestorOfType<ScrollView>();
         editorScroll.scrollOffset = new Vector2(0, 250);
         yield return Shot("04-editor-scrolled");
-        Set("furnitureDetailsExpanded", true); Set("sizeTab", true); Call("Draw"); yield return Shot("04-editor-size");
+        PressControl("배치 검토"); PressControl("가구 정보 수정"); PressControl("크기"); yield return Shot("04-editor-size");
         var root = (VisualElement)Get("root");
         var widths = root.Query<FloatField>().ToList();
         widths[0].value = 1.5f;
         Require(Mathf.Approximately(data.furniture[0].w, 1.5f), "Width callback updates same furniture");
-        Set("sizeTab", false); Call("Draw");
+        PressControl("위치 · 회전");
         var positions = root.Query<FloatField>().ToList();
         positions[0].value = 1.6f; positions[1].value = 1.2f; positions[2].value = 35;
         Require(data.furniture[0].x == 1.6f && data.furniture[0].z == 1.2f && data.furniture[0].yaw == 35, "Position and rotation callbacks");
         string before = JsonUtility.ToJson(data);
-        Set("top", true); Call("Draw");
+        PressControl("배치로 돌아가기"); PressControl("평면");
         Require(before == JsonUtility.ToJson(data), "2D/3D view preserves data");
         yield return Shot("04-editor-plan");
-        data.furniture[1].removed = true; Call("Draw");
+        var chairCard = root.Q<Button>("placed-" + data.furniture[1].id, "placed-choice");
+        Require(chairCard != null, "Placement editor has a card for the chair");
+        PressControl(chairCard);
+        PressControl("배치 검토"); PressControl("가구 정보 수정"); PressControl("가상 제거"); PressControl("배치로 돌아가기");
+        Require(data.furniture[1].removed && !data.furniture[0].removed, "Hiding the selected chair preserves the desk");
         yield return Shot("04-editor-removed");
         Call("Go", 5); yield return Shot("05-review");
         int revision = data.layoutRevision;

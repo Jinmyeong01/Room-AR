@@ -1,12 +1,17 @@
 """CPU checks of image preparation, artifact binding and review attachment. No GPU simulation."""
 import hashlib
+from contextlib import redirect_stdout
+from io import StringIO
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from registry_store import Registry, Conflict
-from seller_worker import MODEL, REVISION, attach, export_job, load, save, sha
+from seller_worker import MODEL, REVISION, SellerClient, attach, export_job, load, main, save, sha
 
 try:
     from PIL import Image, ImageDraw
@@ -18,10 +23,63 @@ class DraftClient:
     def __init__(self, store):
         self.store = store
 
-    def api(self, draft, data=None, expected=None):
+    def api(self, draft=None, data=None, expected=None):
+        if draft is None:
+            return self.store.drafts()
         if data is None:
             return self.store.draft_info(draft)
         return self.store.put_mesh(draft, data, expected)
+
+
+class IntakeTests(unittest.TestCase):
+    def test_real_client_uses_authenticated_list_detail_and_conditional_upload_routes(self):
+        with patch.dict(os.environ, {"ROOM_AR_SELLER_TOKEN": "worker-test"}), \
+             patch("http.client.HTTPConnection") as transport:
+            client = SellerClient("http://127.0.0.1:8765")
+            connection = transport.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{}'
+            auth = {"Authorization": "Bearer worker-test"}
+            ident = "a" * 32
+            client.api()
+            connection.request.assert_called_with("GET", "/api/seller/drafts", headers=auth)
+            client.api(ident)
+            connection.request.assert_called_with("GET", "/api/seller/drafts/"+ident, headers=auth)
+            client.api(ident, b"model", "none")
+            connection.request.assert_called_with("PUT", "/api/seller/drafts/"+ident+"/mesh", body=b"model",
+                headers={**auth, "Content-Type": "application/octet-stream", "X-Expected-Mesh": "none"})
+
+    def test_cli_lists_unpublished_options_and_shows_selected_photo_indices(self):
+        from test_registry import BODY, model
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Registry(Path(tmp, "registry.sqlite3"))
+            photos = ["https://images.example/desk-front.png?private=abc", "https://images.example/desk-back.png"]
+            waiting = store.draft({**BODY, "topMm": 22, "photos": photos})["id"]
+            reviewing = store.draft({**BODY, "option": "검정"})["id"]
+            published = store.draft({**BODY, "option": "나무"})["id"]
+            store.put_mesh(reviewing, model())
+            digest = store.put_mesh(published, model(2))["visualMeshSha256"]
+            store.approve(published, digest)
+
+            def invoke(*args):
+                output = StringIO()
+                with patch("seller_worker.SellerClient", return_value=DraftClient(store)), \
+                     patch.object(sys, "argv", ["seller_worker.py", *args]), redirect_stdout(output):
+                    main()
+                return json.loads(output.getvalue())
+
+            rows = invoke("list")
+            self.assertEqual({r["id"]: r["state"] for r in rows},
+                             {waiting: "awaiting-model", reviewing: "awaiting-review"})
+            self.assertEqual(set(rows[0]), {"id", "type", "name", "option", "state"})
+            for phase, ident in (("awaiting-model", waiting), ("awaiting-review", reviewing), ("published", published)):
+                self.assertEqual([r["id"] for r in invoke("list", "--state", phase)], [ident])
+            self.assertEqual(len(invoke("list", "--state", "all")), 3)
+            info = invoke("show", "--draft", waiting)
+            self.assertEqual((info["option"], info["measurementsMm"]["topMm"]), (BODY["option"], 22))
+            self.assertEqual(info["photos"], [{"index": i, "url": url} for i, url in enumerate(photos)])
+            self.assertEqual(store.draft_info(waiting)["visualMeshSha256"], "")
 
 
 @unittest.skipIf(Image is None, "Install Pillow for seller image export")
@@ -56,6 +114,18 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(img.getpixel((259,259)), (255,0,0))
         with self.assertRaises(ValueError):
             export_job(self.client, self.draft, self.photo, 0, self.job)
+
+    def test_developer_receives_the_selected_options_measurements(self):
+        self.draft = self.store.draft({"source": self.link, "name": "식탁 의자", "option": "블랙",
+            "type": "의자", "widthMm": 500, "depthMm": 525, "heightMm": 810, "seatMm": 440,
+            "photos": ["https://shop.example/photo.png"]})["id"]
+        self.export()
+        job = load(self.job / "job.json")
+        values = job["measurementsMm"]
+        self.assertEqual({k: values[k] for k in ("widthMm", "depthMm", "heightMm", "seatMm")},
+                         {"widthMm": 500, "depthMm": 525, "heightMm": 810, "seatMm": 440})
+        self.assertNotIn("seatDepthMm", values)
+        self.assertNotIn("shop.example", json.dumps(job))
 
     def test_unusable_photo_leaves_no_job(self):
         Image.new("RGB", (25,25), "white").save(self.photo)

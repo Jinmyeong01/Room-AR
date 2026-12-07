@@ -63,8 +63,11 @@ def export_gallery(destination):
             folder.mkdir()
             (folder / "model.usdz").write_bytes(session.package)
             (folder / "mesh.rmv").write_bytes(session.mesh)
+            (folder / "model.glb").write_bytes(session.glb)
             (folder / "android.html").write_bytes(android_page)
             details = {key: record[key] for key in ("name", "widthMm", "depthMm", "heightMm", "modelCredit")}
+            if session.colors:
+                details["appearance"] = session.colors
             (folder / "details.json").write_text(json.dumps(details, ensure_ascii=False), encoding="utf-8")
         notices = ROOT / "app/Assets/StreamingAssets/FurnitureDesignNotices.txt"
         (root / notices.name).write_bytes(notices.read_bytes())
@@ -85,7 +88,7 @@ class GalleryHandler(StandaloneHandler):
             serve_model(self, content)
         else:
             mime = {".html": "text/html; charset=utf-8", ".json": "application/json", ".rmv": "application/octet-stream",
-                    ".txt": "text/plain; charset=utf-8"}
+                    ".glb": "model/gltf-binary", ".txt": "text/plain; charset=utf-8"}
             self._send(200, mime[file.suffix], content)
 
     do_HEAD = do_GET

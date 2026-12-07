@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>구매자 알림 · Room-AR</title>
+<style>
+:root {color-scheme:light;--ink:#1c3029;--green:#1b5947;--line:#cdd8d1;--muted:#54675e}
+* {box-sizing:border-box}
+body {margin:0;background:#f6f7f4;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+header {background:#173e32;color:#fff;padding:12px max(calc((100vw - 1060px)/2),20px);font-weight:640;white-space:nowrap}
+main {max-width:1100px;margin:auto;padding:28px 20px}
+h1,h2,h3,p {margin:0}
+h1 {font-size:clamp(1.7rem,4vw,2.2rem)}
+h2 {font-size:1.25rem}
+button,input,textarea {font:inherit}
+button {border:1px solid var(--line);background:#fff;border-radius:8px;color:var(--ink);padding:7px 13px;cursor:pointer}
+button:disabled {opacity:.55;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,canvas:focus-visible {outline:3px solid #36815a;outline-offset:2px}
+.primary {background:var(--green);border-color:var(--green);color:white;font-weight:600}
+.titlebar,.actions {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.actions {justify-content:flex-start}
+.panel {border:1px solid var(--line);border-radius:12px;padding:18px;background:#fff}
+#login {max-width:480px;margin:18px 0}
+#login input,textarea {display:block;width:100%;border:1px solid #9aada1;border-radius:6px;padding:8px 10px;margin:4px 0 12px}
+#workspace {display:grid;grid-template-columns:minmax(225px,.7fr) minmax(0,1.5fr);align-items:start;gap:16px;margin-top:16px}
+#notifications {list-style:none;padding:0;margin:12px 0 0}
+#notifications li+li {margin-top:6px}
+#notifications button {display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+#notifications button[aria-current=true] {border-color:var(--green);background:#eaf3ed}
+#notifications span,#notifications strong {display:block}
+small,.meta,.notice {color:var(--muted)}
+.notice:not(:empty) {margin-top:10px}
+.error {color:#9f352f}
+#detail {min-width:0}
+#detail .meta {margin:4px 0 16px}
+#detail dd {margin:2px 0 12px;overflow-wrap:anywhere;white-space:pre-wrap}
+#detail dt,label {font-weight:620}
+figure {margin:0;min-width:0}
+figcaption {font-size:.87rem;color:var(--muted);padding-top:3px}
+.preview {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+img,canvas {display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;background:#eff2ec;border-radius:8px}
+canvas {touch-action:none}
+#detail form {border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+#replacement {display:block;width:100%;margin:5px 0 12px}
+[hidden] {display:none!important}
+@media(max-width:660px){main{padding:18px 14px}#workspace{grid-template-columns:1fr}.panel{padding:14px}}
+</style>
+</head>
+<body>
+<header>Room-AR · 개발자</header>
+<main>
+<div class="titlebar"><h1>구매자 알림</h1><div class="actions" id="controls" hidden><button id="alerts" type="button" hidden>데스크톱 알림 켜기</button><button id="refresh" type="button">새로고침</button><button id="logout" type="button">잠금</button></div></div>
+<form class="panel" id="login">
+<label for="key">개발자 키</label><input id="key" type="password" autocomplete="off" required>
+<button class="primary">알림함 열기</button>
+</form>
+<p id="status" role="status" class="notice"></p>
+<div id="workspace" hidden>
+<section class="panel" aria-label="구매자 요청 목록"><h2 id="queueTitle">알림 목록</h2><p id="empty" class="notice" hidden>접수된 알림이 없습니다.</p><ul id="notifications"></ul></section>
+<section class="panel" id="detail" aria-label="요청 상세" hidden>
+<h2 id="itemName"></h2><p id="itemMeta" class="meta"></p>
+<dl><dt id="noteLabel">수정 요청 내용</dt><dd id="note"></dd><dt id="replyLabel">개발자 답변</dt><dd id="reply"></dd></dl>
+<div class="preview"><figure><img id="photo" alt="구매자가 등록한 가구 사진" hidden><figcaption>원본 사진</figcaption></figure><figure><canvas id="model" width="520" height="390" tabindex="0" aria-label="현재 3D 모델. 드래그하거나 방향키로 회전" hidden></canvas><figcaption>현재 3D 모델</figcaption></figure></div>
+<p id="previewError" class="notice error" role="status"></p>
+<form id="correction" hidden>
+<button type="button" id="export">편집용 GLB 받기</button>
+<p class="meta"><small>3D 편집기에서 수정한 GLB 또는 RMV1 파일을 올리세요.</small></p>
+<label for="replacement">수정한 모델</label><input type="file" id="replacement" accept=".glb,.bytes,.rmv,.rmv1" required>
+<label for="response">수정 내용 (선택)</label><textarea id="response" rows="2" maxlength="500" placeholder="예: 사진에 맞춰 등받이 높이를 조정했습니다."></textarea>
+<button class="primary" id="send" disabled>구매자에게 수정본 보내기</button>
+</form>
+</section></div>
+</main>
+<script src="/buyer/mesh-preview.js"></script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const viewer = RoomMeshPreview(el('model'));
+const states = {correction_requested:'수정 요청',review:'구매자 재검토 중',confirmed:'구매자 확정'};
+const base = '/api/developer/corrections';
+const baseTitle = document.title;
+let token = '', items = [], active = null, epoch = 0, selection = 0, listVersion = 0;
+let photoUrl = '', uploading = false, fetchingList = false, hasList = false;
+let desktopAlerts = false;
+try {desktopAlerts = localStorage.getItem('room-ar-developer-alerts') === 'on' && window.Notification?.permission === 'granted'} catch {}
+
+function status(text, error = false) {
+    el('status').textContent = text;
+    el('status').classList.toggle('error', error);
+}
+function showWorkspace(show) {
+    el('workspace').hidden = el('controls').hidden = !show;
+    el('login').hidden = show;
+}
+function clearDetail() {
+    selection++;
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = '';
+    viewer.clear();
+    el('photo').removeAttribute('src');
+    el('model').hidden = el('photo').hidden = el('detail').hidden = true;
+    el('previewError').textContent = '';
+    el('correction').reset();
+    el('send').disabled = true;
+    active = null;
+}
+function lock() {
+    epoch++; listVersion++; fetchingList = false; uploading = false;
+    token = ''; items = []; hasList = false; el('key').value = '';
+    clearDetail(); el('notifications').replaceChildren();
+    for (const id of ['itemName','itemMeta','note','reply']) el(id).textContent = '';
+    document.title = baseTitle; showWorkspace(false); status('');
+}
+async function api(path, options = {}) {
+    const ownerEpoch = epoch;
+    const response = await fetch(path, {...options, cache:'no-store', credentials:'omit',
+        headers:{...options.headers, Authorization:'Bearer ' + token}});
+    if (ownerEpoch !== epoch) throw Error('연결이 변경됐습니다.');
+    if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+            lock(); status('이 Mac의 개발자 키로 알림함을 다시 열어 주세요.', true);
+        }
+        const data = await response.json().catch(() => ({}));
+        throw Error(data.error || '알림 서버에 연결하지 못했습니다.');
+    }
+    return response;
+}
+function route(item, asset) {return base + '/' + encodeURIComponent(item.id) + '/' + asset}
+function timestamp(value) {
+    if (!value) return '';
+    const iso = value.replace(' ', 'T');
+    const date = new Date(/(?:Z|[+-]\d\d:\d\d)$/i.test(iso) ? iso : iso + 'Z');
+    return isNaN(date) ? '' : new Intl.DateTimeFormat('ko-KR', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(date);
+}
+function alertControl() {
+    const button = el('alerts');
+    button.hidden = !('Notification' in window);
+    button.textContent = desktopAlerts ? '데스크톱 알림 끄기' : '데스크톱 알림 켜기';
+}
+el('alerts').onclick = async () => {
+    const current = epoch;
+    try {
+        let allowed = false;
+        if (!desktopAlerts) allowed = await Notification.requestPermission() === 'granted';
+        if (current !== epoch) return;
+        desktopAlerts = allowed;
+        try {localStorage.setItem('room-ar-developer-alerts',allowed ? 'on' : 'off')} catch {}
+        alertControl();
+        status(allowed ? '알림함을 열어 두면 새 수정 요청과 확정을 알려드립니다.' :
+            Notification.permission === 'denied' ? '브라우저 설정에서 이 사이트의 알림을 허용해 주세요.' : '알림함에서 새 요청을 확인할 수 있습니다.');
+    } catch {if (current === epoch) status('이 브라우저에서는 알림함에서 새 요청을 확인할 수 있습니다.')}
+};
+function newEvents(before, after) {
+    return after.filter(item =>
+        (item.state === 'correction_requested' || item.state === 'confirmed') &&
+        !before.some(old => old.id === item.id && old.revision === item.revision && old.state === item.state));
+}
+function announce(events) {
+    const pending = events.filter(item => item.state === 'correction_requested').length;
+    const parts = [];
+    if (pending) parts.push('새 수정 요청 ' + pending + '건');
+    if (events.length > pending) parts.push('새 구매자 확정 ' + (events.length - pending) + '건');
+    const message = parts.join(' · ');
+    status(message);
+    if (desktopAlerts && document.hidden) {
+        try {
+            const alert = new Notification('Room-AR 구매자 알림', {body:message});
+            alert.onclick = () => {window.focus(); alert.close()};
+        } catch { /* The inbox remains available if the browser suppresses a banner. */ }
+    }
+}
+function renderList() {
+    const count = items.filter(item => item.state === 'correction_requested').length;
+    document.title = (count ? '('+count+') ' : '') + baseTitle;
+    el('queueTitle').textContent = count ? '수정 대기 ' + count + '건' : '알림 목록';
+    el('empty').hidden = items.length > 0;
+    const list = el('notifications');
+    const focus = document.activeElement?.dataset?.id;
+    list.replaceChildren();
+    for (const item of items) {
+        const li = document.createElement('li'), button = document.createElement('button');
+        const name = document.createElement('strong'), meta = document.createElement('span');
+        button.type = 'button'; button.dataset.id = item.id;
+        button.disabled = uploading; button.setAttribute('aria-current', String(active?.id === item.id));
+        name.textContent = item.name; meta.className = 'meta';
+        meta.textContent = [states[item.state] || item.state, timestamp(item.updatedAt)].filter(Boolean).join(' · ');
+        button.append(name,meta); li.append(button); list.append(li);
+        button.addEventListener('click', () => openItem(item));
+        if (focus === item.id) button.focus({preventScroll:true});
+    }
+}
+function showNote(id, label, text) {
+    el(id).textContent = text || '';
+    el(id).hidden = el(label).hidden = !text;
+}
+async function openItem(item) {
+    if (uploading || active === item) return;
+    clearDetail(); active = item; renderList();
+    const chosen = selection, visible = () => chosen === selection;
+    el('itemName').textContent = item.name;
+    el('itemMeta').textContent = [states[item.state], '버전 ' + item.revision, item.measured ? [item.widthMm,item.depthMm,item.heightMm].join(' × ') + ' mm' : '실측 전'].join(' · ');
+    showNote('note','noteLabel',item.note);
+    showNote('reply','replyLabel',item.developerNote);
+    el('detail').hidden = false; el('correction').hidden = item.state !== 'correction_requested';
+    const results = await Promise.allSettled([
+        (async () => {
+            const blob = await (await api(route(item,'photo'))).blob();
+            if (!visible()) return;
+            photoUrl = URL.createObjectURL(blob); el('photo').src = photoUrl; el('photo').hidden = false;
+        })(),
+        (async () => {
+            const response = await api(route(item,'mesh'));
+            if (response.headers.get('ETag') !== '"' + item.visualMeshSha256 + '"') throw Error('새 버전이 있습니다. 새로고침해 주세요.');
+            const bytes = await response.arrayBuffer();
+            if (!visible()) return;
+            el('model').hidden = false; viewer.setMesh(bytes, item);
+        })()
+    ]);
+    if (visible() && results.some(r => r.status === 'rejected')) {
+        el('previewError').textContent = results.filter(r => r.status === 'rejected').map(r => r.reason.message).join(' ');
+    }
+}
+async function refresh(manual = false) {
+    if (!token || uploading || (fetchingList && !manual)) return;
+    const version = ++listVersion, current = epoch;
+    fetchingList = true;
+    try {
+        const data = await (await api(base)).json();
+        if (version !== listVersion || current !== epoch || uploading) return;
+        const old = active, previous = items;
+        items = data.requests;
+        const next = items.find(i => i.id === old?.id) || items[0];
+        const changed = next && (!old || old.id !== next.id || old.revision !== next.revision ||
+            old.state !== next.state || old.updatedAt !== next.updatedAt || old.visualMeshSha256 !== next.visualMeshSha256);
+        const incoming = hasList ? newEvents(previous,items) : [];
+        hasList = true; alertControl();
+        showWorkspace(true);
+        if (changed) openItem(next);
+        else if (!next) clearDetail();
+        renderList();
+        if (incoming.length) announce(incoming);
+        else if (manual) status('최신 알림을 확인했습니다.');
+    } catch (error) {if (current === epoch && version === listVersion) status(error.message, true)}
+    finally {if (version === listVersion) fetchingList = false}
+}
+el('login').onsubmit = event => {
+    event.preventDefault();
+    epoch++; token = el('key').value.trim(); el('key').value = '';
+    refresh(true);
+};
+el('logout').onclick = lock;
+el('refresh').onclick = () => refresh(true);
+el('replacement').onchange = () => {el('send').disabled = uploading || !el('replacement').files.length};
+el('export').onclick = async () => {
+    if (!active) return;
+    const item = active, chosen = selection;
+    try {
+        const blob = await (await api(route(item,'model.glb')+'?revision='+item.revision)).blob();
+        if (selection !== chosen) return;
+        const url = URL.createObjectURL(blob), link = document.createElement('a');
+        link.href = url; link.download = (item.name || '가구') + '-v' + item.revision + '.glb';
+        document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (error) {if (selection === chosen) status(error.message, true)}
+};
+el('correction').onsubmit = async event => {
+    event.preventDefault();
+    const item = active, file = el('replacement').files[0], current = epoch;
+    if (uploading || !file || item?.state !== 'correction_requested') return;
+    const glb = /\.glb$/i.test(file.name);
+    if (!glb && !/\.(bytes|rmv|rmv1)$/i.test(file.name)) return status('GLB 또는 RMV1 파일을 선택해 주세요.', true);
+    if (!file.size || file.size > (glb ? 32*1024*1024 : 18000012)) return status('파일 크기를 확인해 주세요. GLB는 32 MB까지 올릴 수 있습니다.', true);
+    const note = el('response').value.trim(), headers = {'Content-Type':glb?'model/gltf-binary':'application/octet-stream',
+        'X-Expected-Mesh':item.visualMeshSha256, 'X-Expected-Revision':String(item.revision)};
+    if (note) headers['X-Developer-Note'] = encodeURIComponent(note);
+    uploading = true; listVersion++; fetchingList = false; renderList();
+    el('send').disabled = el('replacement').disabled = el('response').disabled = el('export').disabled = true;
+    status('수정본을 등록하고 있습니다.');
+    try {
+        await api(route(item,'mesh'), {method:'PUT',headers,body:file});
+        if (current === epoch) status('수정본을 보냈습니다. 구매자가 같은 화면에서 다시 확인할 수 있습니다.');
+    } catch (error) {if (current === epoch) status(error.message,true)}
+    finally {
+        if (current === epoch) {
+            uploading = false; el('send').disabled = !el('replacement').files.length; renderList();
+            refresh();
+        }
+        el('replacement').disabled = el('response').disabled = el('export').disabled = false;
+    }
+};
+token = new URLSearchParams(location.hash.slice(1)).get('token') || '';
+if (location.hash) history.replaceState(null,'',location.pathname);
+if (token) refresh(true);
+setInterval(refresh, 5000);
+document.addEventListener('visibilitychange', () => {if (!document.hidden) refresh()});
+</script></body></html>

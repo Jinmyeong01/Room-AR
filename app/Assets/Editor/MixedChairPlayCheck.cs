@@ -66,6 +66,7 @@ public static partial class LightweightMeshPlayCheck
                 Press("제품 목록"); yield return Wait();
                 Press("의자"); yield return Wait();
                 Press(Row(catalog[i].name)); yield return Wait();
+                OpenEditorAfterCatalogChoice(); yield return Wait();
                 CheckPlaced(catalog[i], i + 1, "distinct chair catalog");
                 if (analyzed)
                     Require(Mathf.Abs(PlanWallHeight() - .25f) < .001f,
@@ -104,6 +105,7 @@ public static partial class LightweightMeshPlayCheck
                 for (int i = 0; i < basic.Length; i++) {
                     if (i > 0) { Press("추가"); yield return Wait(); }
                     Press(Row(basic[i].name)); yield return Wait();
+                    OpenEditorAfterCatalogChoice(); yield return Wait();
                     var item = Data.furniture.Last();
                     var model = Invoke<Transform>("ModelFor", item);
                     Require(Data.furniture.Count == catalog.Length + i + 1 && item.catalogId == basic[i].id &&

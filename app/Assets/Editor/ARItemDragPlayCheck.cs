@@ -51,13 +51,13 @@ public static partial class LightweightMeshPlayCheck
         void Up(Vector2 point) => Pointer(EventType.MouseUp, point, 0, viewport);
 
         // Start with a different chip selected, then tap an actual visible triangle.
-        Press(Root.Query<Button>().ToList().First(b => b.text == Data.furniture[1].name || b.text == Data.furniture[1].name + " · 선택됨"));
+        Press(Root.Q<Button>("ar-choice-" + Data.furniture[1].id));
         yield return Wait();
         viewport = Get<VisualElement>("arViewport");
         yield return Shot("ar-before-individual-drag");
         var start = Surface();
         Down(start); Up(start); yield return Wait();
-        Require(Get<int>("selected") == 0 && Button(item.name + " · 선택됨") != null &&
+        Require(Get<int>("selected") == 0 && Root.Q<Button>("ar-choice-" + item.id)?.ClassListContains("selected-furniture") == true &&
             Vector2.Distance(original, new Vector2(item.x, item.z)) < .001f, "AR mesh tap selects only the touched item without moving it");
 
         var destination = new Vector2(1.15f, 1.85f);

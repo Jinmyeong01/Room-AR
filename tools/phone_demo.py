@@ -23,7 +23,7 @@ from phone_ar import Handoffs, PhoneError, StandaloneHandler, credit_disclosure,
 from phone_qr import qr_png
 
 PORT = 8766
-CATALOG_VERSION = 3
+CATALOG_VERSION = 4
 # Previously printed links used the position of each item in the four-item demo.
 LEGACY_SAMPLE_IDS = {"0": "CHAIR-003", "1": "DESK-001", "2": "BED-003", "3": "WARDROBE-001"}
 STYLE = """*{box-sizing:border-box}body{margin:0;background:#f8f8f5;color:#163328;font:17px/1.55 system-ui,sans-serif}main{max-width:680px;margin:3vh auto;padding:16px 22px 48px}h1{font-size:1.7rem}h2{font-size:1.2rem;margin:0 0 6px}section{background:white;padding:18px;border:1px solid #d2d9d1;border-radius:12px;margin-top:14px}a{color:#16583e;text-underline-offset:3px;overflow-wrap:anywhere}a.action{display:inline-flex;align-items:center;padding:10px 15px;background:#196148;color:white;border-radius:8px;text-decoration:none;margin-top:8px}p{margin:8px 0}.code{width:180px;height:180px;display:block}code{overflow-wrap:anywhere}"""

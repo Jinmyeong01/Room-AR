@@ -47,6 +47,18 @@ public static class FurnitureVisualMeshes
             mesh = new Mesh { name = product.id + " visual", indexFormat = vertices.Length > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.vertices = vertices; mesh.triangles = raw.Indices;
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var appearance = FurnitureAppearance.ForMesh(product.visualMeshSha256);
+            var slots = appearance?.FaceMaterials;
+            if (slots != null && slots.Length == raw.Indices.Length / 3) {
+                var groups = new List<int>[appearance.Colors.Length];
+                for (int i = 0; i < groups.Length; i++) groups[i] = new List<int>();
+                for (int face = 0; face < slots.Length; face++) {
+                    var group = groups[slots[face]];
+                    for (int corner = 0; corner < 3; corner++) group.Add(raw.Indices[face * 3 + corner]);
+                }
+                mesh.subMeshCount = groups.Length;
+                for (int i = 0; i < groups.Length; i++) mesh.SetTriangles(groups[i], i, false);
+            }
             cache[key] = mesh;
             return true;
         } catch (Exception ex) {
@@ -58,7 +70,7 @@ public static class FurnitureVisualMeshes
         }
     }
 
-    public static bool TryAttach(Transform parent, FurnitureData furniture, CatalogItem product, Material material, Color color, out string error)
+    public static bool TryAttach(Transform parent, FurnitureData furniture, CatalogItem product, Material material, Color color, out string error, bool warning = false)
     {
         if (!TryLoad(product, out var mesh, out error)) return false;
         var g = new GameObject("Visual mesh");
@@ -67,9 +79,36 @@ public static class FurnitureVisualMeshes
         g.transform.localScale = new Vector3(furniture.w / size.x, furniture.h / size.y, furniture.d / size.z);
         g.AddComponent<MeshFilter>().sharedMesh = mesh;
         var renderer = g.AddComponent<MeshRenderer>();
-        ApplyMaterial(renderer, material, color);
+        var appearance = FurnitureAppearance.ForMesh(product.visualMeshSha256);
+        if (appearance != null && appearance.Colors.Length == mesh.subMeshCount) {
+            var surfaces = new Material[appearance.Colors.Length];
+            for (int i = 0; i < surfaces.Length; i++) surfaces[i] = SurfaceMaterial(material, appearance.Colors[i]);
+            renderer.sharedMaterials = surfaces;
+            if (warning) SetTint(renderer, color);
+        } else ApplyMaterial(renderer, material, color);
         // Intentionally no Collider, Rigidbody or collision proxy.
         return true;
+    }
+
+    static readonly Dictionary<(Material, Color32), Material> surfaces = new();
+    static readonly HashSet<Material> painted = new();
+    static Material SurfaceMaterial(Material source, Color32 swatch)
+    {
+        if (!surfaces.TryGetValue((source, swatch), out var result)) {
+            result = new Material(source) { name = "Furniture #" + ColorUtility.ToHtmlStringRGB(swatch),
+                hideFlags = HideFlags.HideAndDontSave };
+            result.SetColor("_BaseColor", swatch);
+            if (result.HasProperty("_Color")) result.SetColor("_Color", swatch);
+            surfaces[(source, swatch)] = result;
+            painted.Add(result);
+        }
+        return result;
+    }
+
+    public static void RefreshSurface(Renderer renderer, Color fallback, bool warning)
+    {
+        if (!warning && painted.Contains(renderer.sharedMaterial)) renderer.SetPropertyBlock(null);
+        else SetTint(renderer, fallback);
     }
 
     public static void ApplyMaterial(Renderer renderer, Material material, Color color)
@@ -94,5 +133,8 @@ public static class FurnitureVisualMeshes
     {
         foreach (var mesh in cache.Values) if (mesh != null) Release(mesh);
         cache.Clear(); failures.Clear();
+        foreach (var surface in surfaces.Values) if (surface != null) Release(surface);
+        surfaces.Clear(); painted.Clear();
+        FurnitureSelectionOutline.Clear();
     }
 }

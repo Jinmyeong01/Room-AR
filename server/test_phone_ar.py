@@ -4,6 +4,7 @@ import hashlib
 from http.client import HTTPConnection
 from io import BytesIO
 import json
+import ipaddress
 import socket
 from types import SimpleNamespace
 from pathlib import Path
@@ -14,7 +15,9 @@ from unittest.mock import patch
 from urllib.parse import quote, urlsplit
 from zipfile import ZipFile
 
-from phone_ar import Handoffs, LIFETIME, PhoneError, phone_origin
+from phone_ar import (Handoffs, LIFETIME, PhoneError, PhoneRelayServer, WifiIPv6Server,
+                      mac_lan_addresses, phone_origin, usable_ip)
+from phone_qr import qr_png
 from registry import Handler, make_server
 from registry_store import Registry
 
@@ -22,7 +25,7 @@ APP = Path(__file__).resolve().parents[1] / 'app'
 
 
 def selected():
-    # A bundled chair outside the four precomputed Quick Look products.
+    # The local relay resolves this bundled chair by its original mesh hash.
     mesh = (APP/'Assets/Resources/FurnitureMeshes/CHAIR-001.bytes').read_bytes()
     return {'name':'SANDSBERG <시험>', 'widthMm':390,'depthMm':470,'heightMm':770,
             'meshBase64':base64.b64encode(mesh).decode()}, mesh
@@ -41,12 +44,57 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(store.used, 0)
 
     def test_lan_address(self):
+        self.assertFalse(usable_ip('192.0.0.2'))
         self.assertFalse(phone_origin('127.0.0.1',8765))
         self.assertEqual(phone_origin('192.168.1.4',8765),'http://192.168.1.4:8765')
         with self.assertRaises(ValueError):
             phone_origin('0.0.0.0',8765,'http://127.0.0.1:8765')
         with self.assertRaises(ValueError):
             phone_origin('0.0.0.0',8765,'http://192.168.1.4:9000')
+
+    def test_wifi_with_ipv4_translator(self):
+        ports = 'Hardware Port: Wi-Fi\nDevice: en1\n'
+        interfaces = '''en0: flags=8863<UP,BROADCAST,RUNNING>
+    inet 192.168.10.3 netmask 0xffffff00 broadcast 192.168.10.255
+    status: active
+utun2: flags=8051<UP,POINTOPOINT,RUNNING>
+    inet 10.0.1.8 netmask 0xffffffff
+en1: flags=88e3<UP,BROADCAST,RUNNING,NOARP>
+    inet6 fe80::1%en1 prefixlen 64 secured scopeid 0xf
+    inet6 2001:db8:42::2 prefixlen 64 autoconf temporary
+    inet6 2001:db8:42::7 prefixlen 64 autoconf secured
+    inet 192.0.0.2 netmask 0xffffffff broadcast 192.0.0.2
+    inet6 2001:db8:42::3 prefixlen 64 clat46
+    status: active'''
+        with patch('phone_ar.mac_output', side_effect=[ports, interfaces]):
+            addresses = mac_lan_addresses()
+        self.assertEqual([str(addr.ip) for _, addr, _ in addresses],
+                         ['2001:db8:42::7', '2001:db8:42::2', '192.168.10.3'])
+        relay = PhoneRelayServer.__new__(PhoneRelayServer)
+        relay.wifi_server = None
+        relay.wifi_lock = threading.Lock()
+        relay.server_port = 8060
+        with patch('phone_ar.WifiIPv6Server') as listener:
+            server = listener.return_value
+            server.interface = addresses[0][0]
+            server.address = addresses[0][1]
+            server.phone_base_url = 'http://[2001:db8:42::7]:8060'
+            for _ in range(2):
+                self.assertEqual(relay.wifi_origin(addresses), server.phone_base_url)
+            listener.assert_called_once_with(relay, 'en1', server.address)
+            self.assertEqual(relay.wifi_origin(addresses[-1:]), 'http://192.168.10.3:8060')
+            server.server_close.assert_called_once()
+            listener.side_effect = OSError('cannot bind')
+            self.assertEqual(relay.wifi_origin(addresses[:-1]), '')
+
+    def test_ipv6_relay_accepts_only_the_connected_prefix(self):
+        server = WifiIPv6Server.__new__(WifiIPv6Server)
+        server.interface = 'en1'
+        server.address = ipaddress.IPv6Interface('2001:db8:42::7/64')
+        with patch('phone_ar.socket.if_nametoindex', return_value=3):
+            for peer, scope, expected in [('2001:db8:42::3',0,True), ('2001:db8:43::3',0,False),
+                                          ('fe80::5',3,True), ('fe80::5',4,False), ('::1',0,False)]:
+                self.assertEqual(server.verify_request(None, (peer, 12345, 0, scope)), expected)
 
     def test_real_handoff_http(self):
         with tempfile.TemporaryDirectory() as d:
@@ -133,7 +181,12 @@ class PhoneTests(unittest.TestCase):
                     layer = zipf.read('model.usda').decode()
                     self.assertIn('[(-0.195, 0, -0.235), (0.195, 0.77, 0.235)]',layer)
                 self.assertIn(b'Android',req('GET',path+'/android')[2])
-                self.assertEqual(json.loads(req('GET',path+'/details.json')[2]),{k:v for k,v in data.items() if k!='meshBase64'})
+                details = json.loads(req('GET',path+'/details.json')[2])
+                source = json.loads((APP/'Assets/Resources/FurnitureAppearances.json').read_text())['items']
+                chair = next(item for item in source if item['id'] == 'CHAIR-001')
+                self.assertEqual(details.pop('appearance'), {
+                    'palette': [color.lower() for color in chair['palette']], 'faceMaterials': chair['faceMaterials']})
+                self.assertEqual(details,{k:v for k,v in data.items() if k!='meshBase64'})
                 self.assertEqual(hashlib.sha256(req('GET',path+'/mesh.rmv')[2]).digest(),hashlib.sha256(raw).digest())
                 self.assertEqual(req('GET',path+'/model.usdz',hdr={'Range':'bytes=0-3'})[0::2],(206,b'PK\x03\x04'))
                 self.assertEqual(req('HEAD',path+'/model.usdz')[1]['Content-Length'],str(len(usdz)))
@@ -160,7 +213,25 @@ class PhoneTests(unittest.TestCase):
                     scene = packed.read('model.usda').decode()
                     self.assertIn('def Mesh "Model"',scene)
                     self.assertNotIn('TapGesture',scene)
+                self.assertIn(multi+'/floor.usdz#allowsContentScaling=0', landing)
+                self.assertEqual(req('GET',path+'/floor.usdz')[0],404)
+                self.assertIn(b'160mm', req('GET',multi+'/floor-card.html')[2])
+                status, meta, marker = req('GET',multi+'/floor.usdz')
+                self.assertEqual((status,meta.get_content_type()),(200,'model/vnd.usdz+zip'))
+                with ZipFile(BytesIO(marker)) as packed:
+                    self.assertEqual(packed.read('model.usda').decode(),scene)
+                    self.assertEqual(req('GET',multi+'/floor-card.png')[2],packed.read('floor-card.png'))
+                self.assertEqual(req('GET',multi+'/floor.usdz',hdr={'Range':'bytes=3-35'})[0::2],(206,marker[3:36]))
                 self.assertNotIn('layout',json.loads(req('GET',path+'/details.json')[2]))
+                server.phone_base_url = f'http://[2001:db8:42::7]:{server.server_port}'
+                status,_,b = req('POST','/api/ar/handoff',payload,key)
+                self.assertEqual(status,201)
+                ipv6 = json.loads(b)['url']
+                self.assertTrue(ipv6.startswith(server.phone_base_url + '/ar/'))
+                ipv6_path = urlsplit(ipv6).path
+                self.assertEqual(req('GET',ipv6_path+'/qr.png')[2], qr_png(ipv6))
+                self.assertIn(quote(ipv6,safe=''), req('GET',ipv6_path)[2].decode())
+                self.assertEqual(json.loads(req('GET',ipv6_path+'/details.json')[2])['layout'], layout)
                 server.phone_base_url = ''
                 self.assertEqual(req('POST','/api/ar/handoff',{'probe':True},key)[0],409)
                 server.allow_usb_only = True
@@ -173,7 +244,8 @@ class PhoneTests(unittest.TestCase):
                 self.assertEqual(urlsplit(wire['url']).hostname,'127.0.0.1')
                 self.assertEqual(wire['androidUsbUrl'],wire['url']+'/android')
                 local = urlsplit(wire['url']).path
-                self.assertEqual(req('GET',local+'/qr.png')[2],req('GET',local+'/usb-qr.png')[2])
+                self.assertEqual(req('GET',local+'/qr.png')[0],409)
+                self.assertTrue(req('GET',local+'/usb-qr.png')[2].startswith(b'\x89PNG'))
             finally:
                 if real_tcp:
                     server.shutdown()

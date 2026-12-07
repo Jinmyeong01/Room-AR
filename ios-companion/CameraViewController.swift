@@ -16,13 +16,20 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
     private let exitButton = UIButton(type: .system)
     private let titleLabel = UILabel()
     private let green = UIColor(red: 0.08, green: 0.32, blue: 0.23, alpha: 1)
-    private let normalColor = UIColor(red: 0.77, green: 0.72, blue: 0.63, alpha: 1)
     private let selectedColor = UIColor(red: 0.30, green: 0.83, blue: 0.65, alpha: 1)
 
     private var loadTask: Task<Void,Never>?, loadID = UUID()
     private var sceneData: LayoutScene?, nodes: [SCNNode] = [], poses: [LayoutPose] = []
     private let group = SCNNode()
+    private var originalMaterials = [[SCNMaterial]]()
+    private let invalidMaterial: SCNMaterial = {
+        let material = SCNMaterial()
+        material.isDoubleSided = true; material.lightingModel = .lambert
+        material.diffuse.contents = UIColor.systemRed
+        return material
+    }()
     private var anchor: ARAnchor?, selected: Int?, moving = false
+    private var hasPlaced = false
     private var isUsingCamera = false, wantsCamera = false
     private var resetWorldOnRun = true, sessionInterrupted = false
     private var recoveryMessage: String?, anchorMissingSince: TimeInterval?
@@ -120,7 +127,10 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         chooseButton.showsMenuAsPrimaryAction = true
         button(moveButton, "여기에 놓기") { [weak self] in self?.primary() }
         button(rotateButton, "45° 회전") { [weak self] in self?.rotate() }
-        button(cancelButton, "취소") { [weak self] in self?.cancelMove() }
+        button(cancelButton, "취소") { [weak self] in
+            guard let self else { return }
+            if self.moving { self.cancelMove() } else { self.clearFloor() }
+        }
         let actions = UIStackView(arrangedSubviews: [moveButton,rotateButton,cancelButton])
         actions.axis = .horizontal; actions.spacing = 6; actions.distribution = .fillEqually
         [note,chooseButton,actions].forEach { panel.addArrangedSubview($0) }
@@ -198,6 +208,7 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
                 self.group.addChildNode(node)
                 return node
             }
+            self.originalMaterials = self.nodes.map { $0.geometry?.materials ?? [] }
             for i in self.nodes.indices { self.applyPose(i,self.poses[i]); self.tint(i) }
             self.refreshMenu(); self.refreshButtons(); self.setNeedsStatusBarAppearanceUpdate()
             self.note.text = "휴대폰을 천천히 움직여 실제 방 바닥을 인식시켜 주세요."
@@ -237,13 +248,14 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         landing.superview?.isHidden = isUsingCamera
         camera.isHidden = !isUsingCamera; header.isHidden = !isUsingCamera; panel.isHidden = !isUsingCamera
         startButton.isHidden = sceneData == nil
-        reticle.isHidden = !isUsingCamera || (anchor != nil && !moving)
-        chooseButton.isHidden = anchor == nil || (sceneData?.items.count ?? 0) < 2
-        rotateButton.isHidden = anchor == nil || moving
-        cancelButton.isHidden = !moving
+        reticle.isHidden = !isUsingCamera || (hasPlaced && !moving)
+        chooseButton.isHidden = !hasPlaced || (sceneData?.items.count ?? 0) < 2
+        rotateButton.isHidden = !hasPlaced || moving
+        cancelButton.isHidden = anchor == nil
+        cancelButton.configuration?.title = moving ? "취소" : "바닥 다시 지정"
         creditButton.isHidden = sceneData?.credit?.isEmpty ?? true
-        moveButton.configuration?.title = (anchor == nil || moving) ? "여기에 놓기" : "위치 옮기기"
-        moveButton.isEnabled = (anchor == nil || moving) ? validTarget : tracked
+        moveButton.configuration?.title = anchor == nil ? "이 바닥 지정" : ((!hasPlaced || moving) ? "여기에 놓기" : "위치 옮기기")
+        moveButton.isEnabled = (!hasPlaced || moving) ? validTarget : tracked
         rotateButton.isEnabled = tracked
         if let message = recoveryMessage, isUsingCamera {
             note.text = message
@@ -254,8 +266,26 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         }
     }
     private func tint(_ index: Int, invalid: Bool = false) {
-        let color: UIColor = invalid ? .systemRed : (selected == index ? selectedColor : normalColor)
-        nodes[index].geometry?.firstMaterial?.diffuse.contents = color
+        let node = nodes[index]
+        guard let mesh = node.geometry else { return }
+        // The shell has its own material, leaving every authored face color intact.
+        var outline = node.childNode(withName:"selection-outline",recursively:false)
+        if selected == index && outline == nil, let shell = mesh.copy() as? SCNGeometry {
+            let material = SCNMaterial()
+            material.lightingModel = .constant; material.diffuse.contents = selectedColor
+            material.cullMode = .front; material.writesToDepthBuffer = false
+            material.shaderModifiers = [.geometry: "_geometry.position.xyz += normalize(_geometry.normal) * 0.005;"]
+            shell.materials = Array(repeating:material,count:shell.elements.count)
+            let edge = SCNNode(geometry:shell)
+            edge.name = "selection-outline"; edge.renderingOrder = 1
+            node.addChildNode(edge); outline = edge
+        }
+        outline?.isHidden = selected != index || invalid
+        if invalid {
+            if mesh.firstMaterial !== invalidMaterial {
+                mesh.materials = Array(repeating:invalidMaterial,count:mesh.elements.count)
+            }
+        } else if mesh.firstMaterial === invalidMaterial { mesh.materials = originalMaterials[index] }
     }
     private func applyPose(_ i: Int, _ pose: LayoutPose) {
         nodes[i].simdPosition = SIMD3(pose.x,0,-pose.z)
@@ -266,7 +296,7 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         moving = false; validTarget = false; refreshButtons()
     }
     private func rotate() {
-        guard tracked, anchor != nil, let data = sceneData else { return }
+        guard tracked, hasPlaced, let data = sceneData else { return }
         if let i = selected {
             let p = poses[i], next = LayoutPose(x: p.x,z: p.z,yaw: (p.yaw+45).truncatingRemainder(dividingBy: 360))
             if let reason = data.issue(index: i, pose: next, poses: poses) { note.text = reason; return }
@@ -280,19 +310,66 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         return false
     }
     private var center: CGPoint { CGPoint(x: camera.bounds.midX,y: camera.bounds.midY) }
-    private func floorHit(_ point: CGPoint) -> SIMD3<Float>? {
-        guard tracked, let query = camera.raycastQuery(from: point, allowing: .existingPlaneGeometry, alignment: .horizontal) else { return nil }
-        for hit in camera.session.raycast(query) {
-            if let plane = hit.anchor as? ARPlaneAnchor {
-                switch plane.classification {
-                case .floor, .none: break
-                default: continue
-                }
-            }
-            let p = hit.worldTransform.columns.3
-            return SIMD3(p.x,p.y,p.z)
+    private struct FloorSample {
+        let position: SIMD3<Float>
+        let planeID: UUID
+        let decision: FloorPlacement.Decision
+    }
+    private func surface(_ plane: ARPlaneAnchor) -> FloorPlacement.Surface {
+        guard plane.alignment == .horizontal else { return .other }
+        switch plane.classification {
+        case .floor: return .floor
+        case .none: return .unclassified
+        default: return .other
         }
-        return nil
+    }
+    private func floorDecision(_ plane: ARPlaneAnchor, at height: Float, frame: ARFrame) -> FloorPlacement.Decision {
+        let lowest = frame.anchors.compactMap { anchor -> Float? in
+            guard let candidate = anchor as? ARPlaneAnchor, surface(candidate) != .other else { return nil }
+            return candidate.transform.columns.3.y
+        }.min()
+        return FloorPlacement.decision(surface: surface(plane), height: height, lowestVisible: lowest)
+    }
+    private func sampleFloor(at point: CGPoint) -> FloorSample? {
+        guard tracked, let frame = camera.session.currentFrame,
+              let query = camera.raycastQuery(from: point, allowing: .existingPlaneGeometry, alignment: .horizontal),
+              let hit = camera.session.raycast(query).first, let plane = hit.anchor as? ARPlaneAnchor else { return nil }
+        let p = hit.worldTransform.columns.3
+        guard p.y < frame.camera.transform.columns.3.y else { return nil }
+        let decision = floorDecision(plane, at: p.y, frame: frame)
+        guard decision != .reject else { return nil }
+        return FloorSample(position: SIMD3(p.x,p.y,p.z), planeID: plane.identifier, decision: decision)
+    }
+    private func confirmFloor(_ sample: FloorSample) {
+        guard tracked, recoveryMessage == nil, anchor == nil, let frame = camera.session.currentFrame,
+              let plane = frame.anchors.first(where: { $0.identifier == sample.planeID }) as? ARPlaneAnchor,
+              abs(plane.transform.columns.3.y - sample.position.y) <= 0.08,
+              floorDecision(plane, at: sample.position.y, frame: frame) != .reject else {
+            updateAim(at: center); return
+        }
+        var transform = matrix_identity_float4x4
+        transform.columns.3 = SIMD4(sample.position.x, sample.position.y, sample.position.z, 1)
+        let reference = ARAnchor(name: "Room-AR placement", transform: transform)
+        validTarget = false; group.isHidden = true
+        anchor = reference; anchorMissingSince = nil; camera.session.add(anchor: reference)
+        note.text = "바닥 높이를 고정했습니다. 배치의 중심을 놓을 곳을 비추세요."
+        refreshButtons()
+    }
+    private func chooseFloor() {
+        guard let sample = sampleFloor(at: center), presentedViewController == nil else { return }
+        if sample.decision == .accept { confirmFloor(sample); return }
+        let ask = UIAlertController(title: "중앙 표시가 실제 방 바닥에 있나요?",
+            message: "표시한 면의 종류를 확인하지 못했습니다. 침대나 탁자 위라면 취소하고 노출된 바닥을 비춰 주세요.",
+            preferredStyle: .alert)
+        ask.addAction(UIAlertAction(title: "취소", style: .cancel))
+        ask.addAction(UIAlertAction(title: "바닥으로 지정", style: .default) { [weak self] _ in self?.confirmFloor(sample) })
+        present(ask, animated: true)
+    }
+    private func floorTarget(at point: CGPoint) -> SIMD3<Float>? {
+        guard tracked, let parent = group.parent,
+              let ray = camera.raycastQuery(from: point, allowing: .existingPlaneGeometry, alignment: .horizontal)
+        else { return nil }
+        return FloorPlacement.target(origin: ray.origin, direction: ray.direction, height: parent.simdWorldPosition.y)
     }
     private func candidate(at hit: SIMD3<Float>, item: Int) -> LayoutPose? {
         guard group.parent != nil else { return nil }
@@ -306,25 +383,25 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
             resetPlacement()
             return
         }
-        if anchor != nil && !moving {
+        if anchor == nil { chooseFloor(); return }
+        if hasPlaced && !moving {
             moving = true; validTarget = false; updateAim(at: center); refreshButtons(); return
         }
         confirm(at: center)
     }
     private func confirm(at point: CGPoint) {
         guard recoveryMessage == nil else { return }
-        guard let hit = floorHit(point), let data = sceneData else { updateAim(at: point); return }
-        if let i = selected, anchor != nil {
+        guard let hit = floorTarget(at: point), let data = sceneData else { updateAim(at: point); return }
+        if let i = selected, hasPlaced {
             guard let p = candidate(at: hit,item: i) else { note.text = "처음 놓은 방 바닥과 같은 높이를 비춰 주세요."; return }
             if let problem = data.issue(index: i,pose: p,poses: poses) { note.text = problem; tint(i,invalid: true); return }
             poses[i] = p; applyPose(i,p); tint(i)
         } else {
-            var transform = matrix_identity_float4x4
-            transform.columns.3 = SIMD4(hit.x,hit.y,hit.z,1)
-            group.removeFromParentNode()
-            if let anchor { camera.session.remove(anchor: anchor) }
-            let newAnchor = ARAnchor(name: "Room-AR placement", transform: transform)
-            anchor = newAnchor; anchorMissingSince = nil; camera.session.add(anchor: newAnchor)
+            guard let parent = group.parent else { return }
+            let local = parent.simdConvertPosition(hit, from: nil)
+            group.simdPosition = SIMD3(local.x,0,local.z)
+            group.isHidden = false
+            hasPlaced = true
         }
         moving = false; validTarget = false; refreshButtons()
         note.text = selected == nil ? "가구를 눌러 선택하거나 편집 대상에서 고르세요." : "선택한 가구를 옮겼습니다."
@@ -332,7 +409,8 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
     @objc private func tapCamera(_ recognizer: UITapGestureRecognizer) {
         guard recoveryMessage == nil else { return }
         let point = recognizer.location(in: camera)
-        if anchor == nil || moving { confirm(at: point); return }
+        guard anchor != nil else { return }
+        if !hasPlaced || moving { confirm(at: point); return }
         guard tracked, nodes.count > 1 else { return }
         let opts: [SCNHitTestOption: Any] = [.backFaceCulling: false, .searchMode: SCNHitTestSearchMode.all.rawValue]
         for hit in camera.hitTest(point,options: opts) {
@@ -340,14 +418,24 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         }
     }
     private func updateAim(at point: CGPoint) {
-        guard anchor == nil || moving else { return }
+        guard !hasPlaced || moving else { return }
         validTarget = false
-        guard let hit = floorHit(point) else {
-            if let i = selected { applyPose(i,poses[i]); tint(i) }
-            note.text = "같은 방 바닥을 천천히 비춰 주세요."
+        if anchor == nil {
+            guard let sample = sampleFloor(at: point) else {
+                note.text = "침대 옆이나 문가의 드러난 바닥에 중앙 표시를 맞추고 천천히 비춰 주세요."
+                return
+            }
+            validTarget = true
+            note.text = sample.decision == .accept ? "방 바닥이 감지됐습니다. ‘이 바닥 지정’을 눌러 높이를 고정하세요."
+                : "중앙 표시가 실제 바닥 위인지 확인하고 ‘이 바닥 지정’을 누르세요."
             return
         }
-        if let i = selected, let data = sceneData, anchor != nil {
+        guard let hit = floorTarget(at: point) else {
+            if let i = selected { applyPose(i,poses[i]); tint(i) }
+            note.text = "휴대폰을 아래로 기울여 배치할 위치를 가리켜 주세요."
+            return
+        }
+        if let i = selected, let data = sceneData, hasPlaced {
             guard let p = candidate(at: hit,item: i) else {
                 applyPose(i,poses[i]); tint(i); note.text = "처음 놓은 방 바닥과 같은 높이를 비춰 주세요."; return
             }
@@ -356,7 +444,8 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
             if let problem { note.text = problem; return }
         }
         validTarget = true
-        note.text = "원하는 바닥 위치를 누르거나 가운데를 맞춘 뒤 여기에 놓기를 누르세요."
+        note.text = moving && selected != nil ? "지정한 바닥 높이에서 가구를 놓을 위치를 고르세요."
+            : "배치의 중심을 놓을 곳을 가리킨 뒤 ‘여기에 놓기’를 누르세요."
     }
     @objc private func tick(_ link: CADisplayLink) {
         guard link.timestamp - lastTick > 0.08 else { return }
@@ -395,13 +484,18 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
         recoveryMessage = message; refreshButtons()
     }
 
+    private func clearFloor() {
+        if let anchor { camera.session.remove(anchor: anchor) }
+        anchor = nil; anchorMissingSince = nil; hasPlaced = false
+        group.removeFromParentNode(); group.simdPosition = .zero; group.isHidden = true
+        if let selected { self.selected = nil; tint(selected) }
+        moving = false; validTarget = false
+        refreshMenu(); refreshButtons()
+    }
     private func resetPlacement() {
         suspendCamera()
-        anchor = nil; anchorMissingSince = nil; recoveryMessage = nil
-        group.removeFromParentNode()
-        if let selected { self.selected = nil; tint(selected) }
-        moving = false; validTarget = false; resetWorldOnRun = true
-        refreshMenu(); refreshButtons(); resumeCamera()
+        recoveryMessage = nil; clearFloor()
+        resetWorldOnRun = true; resumeCamera()
     }
     nonisolated func renderer(_ renderer: SCNSceneRenderer, nodeFor anchor: ARAnchor) -> SCNNode? {
         anchor.name == "Room-AR placement" ? SCNNode() : nil
@@ -430,7 +524,7 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate {
     private func leaveCamera() {
         suspendCamera(); isUsingCamera = false; wantsCamera = false
         if let anchor { camera.session.remove(anchor: anchor) }
-        anchor = nil; selected = nil; moving = false; validTarget = false
+        anchor = nil; selected = nil; moving = false; hasPlaced = false; validTarget = false
         group.removeFromParentNode(); group.eulerAngles = SCNVector3Zero
         nodes.forEach { $0.removeFromParentNode() }; nodes = []
         if orientationMask != .allButUpsideDown { changeOrientation(.allButUpsideDown) }

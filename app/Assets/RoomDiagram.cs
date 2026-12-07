@@ -6,6 +6,7 @@ public sealed class RoomDiagram : VisualElement
 {
     readonly RoomData room;
     readonly string item;
+    readonly FurnitureData placedItem;
     readonly bool furnished;
     public RoomDiagram(RoomData room, bool furnished = true)
     {
@@ -13,6 +14,7 @@ public sealed class RoomDiagram : VisualElement
         this.furnished = furnished;
         Init();
     }
+    public RoomDiagram(FurnitureData item) { placedItem = item; this.item = item.type ?? ""; Init(); }
     public RoomDiagram(string item) { this.item = item; Init(); }
     void Init()
     {
@@ -26,9 +28,9 @@ public sealed class RoomDiagram : VisualElement
         if (area.width < 2 || area.height < 2) return;
         var pen = context.painter2D;
         bool single = item != null;
-        float w = single ? 1.4f : Mathf.Max(.5f, room.w);
-        float d = single ? .95f : Mathf.Max(.5f, room.d);
-        float wall = single ? .95f : Mathf.Min(w,d)*.34f;
+        float w = single ? placedItem?.w ?? 1.4f : Mathf.Max(.5f, room.w);
+        float d = single ? placedItem?.d ?? .95f : Mathf.Max(.5f, room.d);
+        float wall = single ? placedItem?.h ?? .95f : Mathf.Min(w,d)*.34f;
         float scale = Mathf.Min(area.width*.83f / ((w+d)*.82f), area.height*.79f / ((w+d)*.32f+wall));
         Vector2 P(float x,float z,float y) => new Vector2(area.center.x + ((x-w/2)-(z-d/2))*.82f*scale,area.center.y + (((x-w/2)+(z-d/2))*.32f-y+wall*.5f)*scale);
         void Face(Color color, params Vector2[] v) {
@@ -80,7 +82,8 @@ public sealed class RoomDiagram : VisualElement
                 Block(c.x,c.z,size.x,size.z,c.y-size.y/2,c.y+size.y/2);
             }
         }
-        if(single) Model(item,w/2,d/2,item=="의자"?.68f:1.25f,item=="침대"?1.05f:.68f,item=="침대"?.5f:.89f,0);
+        if (placedItem != null) Model(item,w/2,d/2,w,d,wall,0,placedItem.catalogId);
+        else if(single) Model(item,w/2,d/2,item=="의자"?.68f:1.25f,item=="침대"?1.05f:.68f,item=="침대"?.5f:.89f,0);
         else if(furnished && room.furniture!=null) foreach(var f in room.furniture) if(!f.removed) Model(f.type,f.x,f.z,f.w,f.d,f.h,f.yaw,f.catalogId);
     }
 }

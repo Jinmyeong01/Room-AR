@@ -13,7 +13,7 @@ def convert(source, target, dims_mm, face_limit=18000):
     transform, name = model.graph[list(model.graph.nodes_geometry)[0]]
     raw = model.geometry[name].copy()
     raw.apply_transform(transform)
-    if not np.isfinite(raw.vertices).all() or not len(raw.faces) or min(dims_mm) <= 0:
+    if not np.isfinite(raw.vertices).all() or not len(raw.faces) or (dims_mm is not None and min(dims_mm) <= 0):
         raise ValueError("Invalid vertices or dimensions")
     if len(raw.faces) > face_limit:
         vertices, faces = fast_simplification.simplify(np.asarray(raw.vertices), np.array(raw.faces,dtype="int32"), target_count=face_limit)
@@ -30,7 +30,7 @@ def convert(source, target, dims_mm, face_limit=18000):
         c,s = np.cos(angle),np.sin(angle)
         matrix = np.array([[c,-s],[s,c]])
         sides = np.ptp(hull @ matrix,axis=0)
-        if (sides[0] >= sides[1]) != (dims_mm[0] >= dims_mm[1]):
+        if (sides[0] >= sides[1]) != (dims_mm is None or dims_mm[0] >= dims_mm[1]):
             matrix = matrix @ np.array([[0,-1],[1,0]])
         if matrix[0,0] < 0:
             matrix *= -1
@@ -42,7 +42,14 @@ def convert(source, target, dims_mm, face_limit=18000):
     extent = np.ptp(xyz,axis=0)
     xyz -= (xyz.max(axis=0)+xyz.min(axis=0))/2
     xyz[:,1] -= xyz[:,1].min()
-    xyz *= np.array([dims_mm[0],dims_mm[2],dims_mm[1]]) / (1000 * extent)
+    if min(extent) < 1e-7:
+        raise ValueError("Model is flat or empty")
+    if dims_mm is None:
+        # A single photo has no metric scale. Use a one-metre longest axis
+        # without distorting the reconstructed proportions.
+        xyz /= max(extent)
+    else:
+        xyz *= np.array([dims_mm[0],dims_mm[2],dims_mm[1]]) / (1000 * extent)
     faces = np.asarray(faces[:,::-1],dtype="<u4",order="C")
     target.write_bytes(struct.pack("<4sII",b"RMV1",len(xyz),len(faces))+np.asarray(xyz,dtype="<f4",order="C").tobytes()+faces.tobytes())
     return len(raw.faces),len(faces)

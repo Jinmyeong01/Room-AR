@@ -85,8 +85,7 @@ public partial class RoomPrototype
             FloorplanGeometry.Validate(result);
             if(result.imageSha256!=imageHash)throw new IOException("분석 결과와 입력 도면이 일치하지 않습니다.");
             result.previewBase64=Convert.ToBase64String(File.ReadAllBytes(Path.Combine(job,"result.overlay.png")));
-            ReleaseAnalyzedPlanAssets();data.floorplan=result;data.selectedPlanRoom=result.rooms[0].id;
-            data.planScaleConfirmed=false;if(data.roomInput=="plan")data.d=data.w*result.depth/result.width;dirty=true;success=true;
+            ApplyAnalyzedPlan(result); success = true;
             planAnalysisState=$"벽과 실내 영역 {result.rooms.Length}개를 만들었습니다. 실제 크기를 확인해 주세요.";
         } catch(Exception e) { planAnalysisState=e.Message.Length>500?e.Message.Substring(0,500):e.Message; }
         finally { planProcess.Dispose();planProcess=null;planAnalyzing=false; }
@@ -127,12 +126,7 @@ public partial class RoomPrototype
             var result = JsonUtility.FromJson<AnalyzedFloorplan>(job.GetAwaiter().GetResult());
             FloorplanGeometry.Validate(result);
             if (result.imageSha256 != PlanImageHash(encoded)) throw new IOException("분석 결과가 선택한 도면과 다릅니다.");
-            ReleaseAnalyzedPlanAssets();
-            data.floorplan = result;
-            data.selectedPlanRoom = result.rooms[0].id;
-            data.planScaleConfirmed = false;
-            if (data.roomInput == "plan") data.d = data.w * result.depth / result.width;
-            dirty = true;
+            ApplyAnalyzedPlan(result);
             planAnalysisState = $"실내 영역 {result.rooms.Length}개를 만들었습니다. 실제 크기를 입력해 주세요.";
         } catch (OperationCanceledException) {
             planAnalysisState = "도면 분석이 취소되었거나 응답 시간이 지났습니다.";

@@ -12,6 +12,49 @@ public partial class RoomPrototype
 {
     const int RoleChoiceScreen = 0, SellerScreen = 17;
 
+    string BuyerPhotoOwner(string endpoint)
+    {
+        string scope = new Uri(endpoint).GetLeftPart(UriPartial.Authority);
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+        if (endpoint == localSellerUrl) scope = "desktop";
+#endif
+        string key = "RoomRegistry.PhotoOwner." + scope;
+        string value = PlayerPrefs.GetString(key, "");
+        if (System.Text.RegularExpressions.Regex.IsMatch(value, "^[a-f0-9]{64}$")) return value;
+        using var rng = System.Security.Cryptography.RandomNumberGenerator.Create();
+        var bytes = new byte[32];
+        rng.GetBytes(bytes);
+        value = BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+        PlayerPrefs.SetString(key, value);
+        PlayerPrefs.Save();
+        return value;
+    }
+
+    void BuyerPhotoEntry(VisualElement parent)
+    {
+        var open = new Button { text = "사진으로 가구 만들기", name = "buyer-photo-entry" };
+        open.AddToClassList("action");
+        open.AddToClassList("secondary");
+        parent.Add(open);
+        open.clicked += async () => {
+            open.SetEnabled(false);
+            try {
+                string endpoint = await SellerEndpoint(CancellationToken.None);
+                if (open.panel == null) return;
+                string url = endpoint + "/buyer/photo#owner=" + BuyerPhotoOwner(endpoint);
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+                if (!RoomBuyerMacReview.Open(url)) throw new InvalidOperationException("사진 검토 창을 열 수 없습니다. 앱 창을 선택한 뒤 다시 눌러 주세요.");
+#elif (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+                if (!RoomBuyerMobileReview.Open(url)) throw new InvalidOperationException("이 기기에서 사진 검토 창을 열 수 없습니다.");
+#else
+                Application.OpenURL(url);
+#endif
+            } catch (Exception e) {
+                if (open.panel != null) PlacementNotice(e.Message);
+            } finally { if (open.panel != null) open.SetEnabled(true); }
+        };
+    }
+
     void DrawRoleChoice()
     {
         Label(body, "어떻게 이용할까요?", "hero-title");

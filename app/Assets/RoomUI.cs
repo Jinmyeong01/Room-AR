@@ -11,16 +11,27 @@ public partial class RoomPrototype
     Image previewImage;
     PanelSettings uiPanel;
     RenderTexture previewTexture;
-    bool sizeTab, renameFurniture, furnitureDetailsExpanded;
+    const int FurniturePrecisionScreen = 18;
+    bool sizeTab, renameFurniture;
+    Label catalogSelection;
+    Button catalogRotateLeft, catalogRotateRight, catalogDelete, catalogUndo;
+    static bool WideDesign => Screen.width >= Screen.height * 1.25f;
     string lastMessage;
     float noticeUntil;
 
     void DrawFurnitureChoices(bool markSelection)
     {
-        var choices = new ScrollView(ScrollViewMode.Horizontal);
-        choices.AddToClassList("furniture-strip");
-        choices.verticalScrollerVisibility = ScrollerVisibility.Hidden;
-        body.Add(choices);
+        ScrollView choices = null;
+        VisualElement grid = null;
+        if (markSelection) {
+            choices = new ScrollView(ScrollViewMode.Horizontal);
+            choices.AddToClassList("furniture-strip");
+            choices.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            body.Add(choices);
+        } else {
+            grid = Box(body, "product-grid placed-grid");
+        }
+        var cardTapped = grid != null ? TrackCardTaps(grid) : null;
         var seenNames = new HashSet<string>();
         var duplicateNumbers = new Dictionary<string, int>();
         foreach (var item in data.furniture) {
@@ -36,11 +47,61 @@ public partial class RoomPrototype
                 label = $"{label} {number + 1}";
             }
             if (furniture.removed) label += " · 제거 예정";
-            if (markSelection && i == selected) label += " · 선택됨";
+            if (grid != null) {
+                AddPlacedCard(grid, furniture, label, index, cardTapped);
+                continue;
+            }
             var chip = Action(choices.contentContainer, label, () => { selected = index; Draw(); },
-                i == selected ? "chip selected" : "chip");
+                i == selected ? "chip ar-furniture selected-furniture" : "chip ar-furniture");
+            chip.name = "ar-choice-" + furniture.id;
             if (i == selected)
                 choices.schedule.Execute(() => { if (chip.panel != null) choices.ScrollTo(chip); }).ExecuteLater(30);
+        }
+    }
+
+    void AddPlacedCard(VisualElement grid, FurnitureData item, string title, int index, Func<bool> cardTapped)
+    {
+        var tile = Box(grid, "product-tile");
+        var card = Action(tile, "", () => {
+            if (cardTapped()) SelectPlacedFurniture(index);
+        }, "product-choice placed-choice");
+        card.name = "placed-" + item.id;
+        card.userData = item;
+        card.tooltip = title;
+        var picture = Box(card, "product-picture");
+        var sprite = catalogPreviews.FindPlaced(item, PlacedProduct(item));
+        if (sprite != null) {
+            var image = new Image { sprite = sprite, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+            image.AddToClassList("product-render");
+            picture.Add(image);
+        } else {
+            picture.Add(new RoomDiagram(item));
+        }
+        Label(card, title, "row-title").pickingMode = PickingMode.Ignore;
+        Label(card, $"{item.w * 100:0.#} × {item.d * 100:0.#} × {item.h * 100:0.#} cm", "meta").pickingMode = PickingMode.Ignore;
+        card.EnableInClassList("placed-selected", index == selected);
+    }
+
+    void SelectPlacedFurniture(int index)
+    {
+        if (index == selected || index < 0 || index >= data.furniture.Count) return;
+        EndPreviewGesture();
+        if (screen == 4) {
+            var previous = SelectedFurniture;
+            selected = index;
+            if (previous != null) {
+                body.Q<Button>("placed-" + previous.id)?.RemoveFromClassList("placed-selected");
+                var model = ModelFor(previous);
+                if (model != null) RefreshFurnitureTint(previous, model);
+            }
+            var current = SelectedFurniture;
+            body.Q<Button>("placed-" + current.id)?.AddToClassList("placed-selected");
+            var chosenModel = ModelFor(current);
+            if (chosenModel != null) RefreshFurnitureTint(current, chosenModel);
+            RefreshPreviewTools();
+        } else {
+            selected = index;
+            RefreshEditorSelection();
         }
     }
 
@@ -48,6 +109,11 @@ public partial class RoomPrototype
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
         Application.targetFrameRate = 60;
+#endif
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+        // Unity can restore the full-screen or landscape window saved by a previous build.
+        if (Screen.fullScreen || Screen.width >= Screen.height)
+            Screen.SetResolution(390, 780, FullScreenMode.Windowed);
 #endif
         foreach (var c in FindObjectsByType<Camera>(FindObjectsSortMode.None)) c.gameObject.SetActive(false);
         cam = new GameObject("Design Camera").AddComponent<Camera>();
@@ -126,7 +192,7 @@ public partial class RoomPrototype
             if (label.StartsWith("너비")) field.SetValueWithoutNotify(data.w);
             if (label.StartsWith("깊이")) field.SetValueWithoutNotify(data.d);
             if (label.StartsWith("높이")) field.SetValueWithoutNotify(data.h);
-        } else if (screen == 4 && SelectedFurniture != null) {
+        } else if (screen == FurniturePrecisionScreen && SelectedFurniture != null) {
             var f = data.furniture[selected];
             if (label.StartsWith("너비")) field.SetValueWithoutNotify(f.w);
             if (label.StartsWith("깊이")) field.SetValueWithoutNotify(f.d);
@@ -147,39 +213,78 @@ public partial class RoomPrototype
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
         ApplyMobileAROrientation();
 #endif
+        float catalogOffset = screen == 3 ? page?.Q<ScrollView>("catalog-scroll")?.scrollOffset.y ?? 0 : 0;
         EndPreviewGesture(); rotationSlider = null; orbitToggle = null;
+        catalogSelection = null;
+        catalogRotateLeft = catalogRotateRight = catalogDelete = catalogUndo = null;
         if (screen >= 6 && screen <= 8) { ARScreen(); return; }
         root.RemoveFromClassList("ar-mode");
         root.Clear(); preview = null; previewImage = null;
         page = Box(root, "page");
         var header = Box(page, "header");
         NavigationButtons(header);
-        var titles = new[] { "Room-AR", "내 공간", "방 구성", "가구 추가", "배치 편집", "검토 · 저장", "AR 준비", "기준점 맞추기", "AR 확인 · 수정", "결과 요약", "방 구성 방법", "도면 입력", "변경 사항", "실제 공간에서 보기", "방 모양 선택", "방 크기 조절", "문과 창문 배치", "판매자 등록" };
+        var titles = new[] { "Room-AR", "내 공간", "방 구성", "가구 추가", "배치 편집", "검토 · 저장", "AR 준비", "기준점 맞추기", "AR 확인 · 수정", "결과 요약", "방 구성 방법", "도면 입력", "변경 사항", "실제 공간에서 보기", "방 모양 선택", "방 크기 조절", "문과 창문 배치", "판매자 등록", "가구 정보 수정" };
         Label(header, titles[screen], "title");
         status = Label(page, "", "status");
         if (screen == RoleChoiceScreen || screen == SellerScreen) status.style.display = DisplayStyle.None;
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
 
-        if (screen == 4) {
-            var toolbar = Box(page, "toolbar");
-            var mode = Box(toolbar, "segments");
-            Action(mode, "평면", () => { top = true; orbitMode = false; Draw(); }, top ? "segment selected" : "segment");
-            Action(mode, "3D", () => { top = false; Draw(); }, !top ? "segment selected" : "segment");
-            if (!top) AddOrbitToggle(toolbar);
-            Label(toolbar, $"{data.w:0.##} × {data.d:0.##} m", "meta");
-            AddPreview(page, true); PreviewTools(page);
-        }
 
+        VisualElement sourceControls = null;
         var scroll = new ScrollView(ScrollViewMode.Vertical);
         scroll.AddToClassList("content-scroll"); scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-        page.Add(scroll); body = scroll.contentContainer; body.AddToClassList("content");
+        if (screen == 3) {
+            page.AddToClassList("gallery-page");
+            var workspace = Box(page, "catalog-workspace");
+            scroll.name = "catalog-scroll";
+            scroll.AddToClassList("catalog-sidebar");
+            workspace.Add(scroll);
+            var stage = Box(WideDesign ? workspace : scroll.contentContainer, "catalog-stage");
+            if (WideDesign) workspace.Insert(0, stage);
+            AddPreview(stage, true);
+            preview.AddToClassList("catalog-room");
+            preview.name = "catalog-room-preview";
+            CatalogSelectionTools(stage);
+            sourceControls = Box(scroll.contentContainer, "catalog-controls");
+            body = Box(scroll.contentContainer, "catalog-content");
+            // Keep the same preview, controls and scroll view across a window resize.
+            workspace.RegisterCallback<GeometryChangedEvent>(_ => {
+                var parent = WideDesign ? workspace : scroll.contentContainer;
+                if (stage.parent == parent) return;
+                EndPreviewGesture();
+                parent.Insert(0, stage);
+            });
+            if (catalogOffset > 0) {
+                void RestoreScroll(GeometryChangedEvent e) {
+                    scroll.contentContainer.UnregisterCallback<GeometryChangedEvent>(RestoreScroll);
+                    scroll.schedule.Execute(() => scroll.scrollOffset = new Vector2(0, catalogOffset));
+                }
+                scroll.contentContainer.RegisterCallback<GeometryChangedEvent>(RestoreScroll);
+            }
+        } else {
+            page.Add(scroll);
+            if (screen == 4) {
+                scroll.name = "placement-scroll";
+                scroll.AddToClassList("placement-scroll");
+                DrawPlacementPreview(scroll.contentContainer);
+                body = Box(scroll.contentContainer, "placement-content");
+            } else body = scroll.contentContainer;
+        }
+        body.AddToClassList("content");
         footer = Box(page, "footer");
         switch (screen) {
             case RoleChoiceScreen: DrawRoleChoice(); break;
             case SellerScreen: DrawSellerEntry(); break;
+            case FurniturePrecisionScreen:
+                if (SelectedFurniture != null) {
+                    Label(body, SelectedFurniture.name, "section-title");
+                    FurnitureDetailFields(SelectedFurniture);
+                }
+                Action(footer, "배치로 돌아가기", GoToPlacementAfterSetup, "primary");
+                break;
             case 1: Home(); break;
             case 2: RoomForm(); break;
-            case 3: FurnitureTypes(); break;
+            case 3: FurnitureTypes(sourceControls); break;
             case 4: EditorForm(); break;
             case 5: ReviewScreen(); break;
             case 9: ReviewScreen(); break;
@@ -198,8 +303,20 @@ public partial class RoomPrototype
         }
         Rebuild(); ApplySafeArea();
     }
+    void DrawPlacementPreview(VisualElement parent)
+    {
+        var toolbar = Box(parent, "toolbar");
+        var mode = Box(toolbar, "segments");
+        Action(mode, "평면", () => { top = true; orbitMode = false; Draw(); }, top ? "segment selected" : "segment");
+        Action(mode, "3D", () => { top = false; Draw(); }, !top ? "segment selected" : "segment");
+        if (!top) AddViewOptions(parent, toolbar);
+        Label(toolbar, $"{data.w:0.##} × {data.d:0.##} m", "meta");
+        AddPreview(parent, true); PreviewTools(parent);
+    }
+
     void Home()
     {
+        BuyerPhotoEntry(body);
         if (dirty) {
             Label(body, "작성 중인 프로젝트가 있습니다", "section-title");
             Label(body, data.name, "row-title");
@@ -210,6 +327,13 @@ public partial class RoomPrototype
             Action(footer, "새 프로젝트", StartProject, "secondary");
             return;
         }
+        Action(body, "샘플 방 체험", () => {
+            var sample = CreateSampleRoom();
+            if (sample == null) { PlacementNotice("샘플에 필요한 책상과 의자 모델을 찾을 수 없습니다."); return; }
+            data = sample; selected = 0; dirty = true;
+            ResetPreviewFraming(); top = false; Go(4);
+        }, "secondary");
+        Label(body, "4 × 3 m 방 · 책상 1개와 의자 2개 · 의자 중심 간격 2 m", "meta");
         Label(body, "저장한 프로젝트", "section-title");
         int count = 0;
         foreach (var file in Directory.GetFiles(Application.persistentDataPath, "*.json")) {
@@ -217,7 +341,11 @@ public partial class RoomPrototype
                 var saved = JsonUtility.FromJson<RoomData>(File.ReadAllText(file));
                 if (saved == null || saved.schemaVersion != 1) continue;
                 if(saved.floorplan!=null && !string.IsNullOrEmpty(saved.floorplan.schema))FloorplanGeometry.Validate(saved.floorplan);
-                var b = Action(body, "", () => { data = saved; dirty = false; selected = 0; screenHistory.Clear(); Go(4); }, "project-row");
+                var b = Action(body, "", () => {
+                    data = saved; dirty = false; selected = 0; screenHistory.Clear();
+                    Go(HasAnalyzedPlan && !data.planScaleConfirmed ? 2 : 4);
+                }, "project-row");
+                b.name = "saved-room-" + saved.projectId;
                 b.Add(new RoomDiagram(saved)); Label(b, saved.name, "row-title");
                 Label(b, $"{saved.w:0.##} × {saved.d:0.##} m  ·  가구 {saved.furniture.Count}개", "meta");
                 Label(b, $"저장본 v{saved.layoutRevision}  ·  이어서 편집", "meta");
@@ -229,43 +357,25 @@ public partial class RoomPrototype
             Label(empty, "아직 저장한 공간이 없어요", "row-title");
             Label(empty, "첫 방을 만들거나 샘플로 시작해 보세요.", "meta");
         }
-        Action(body, "샘플 방 체험", () => {
-            data = new RoomData { name = "샘플 방 · 예시 치수" };
-            data.furniture.Add(new FurnitureData());
-            data.furniture.Add(new FurnitureData { name = "의자", type = "의자", w = .5f, d = .5f, h = .85f, x = 1, z = 1.8f });
-            dirty = true; Go(4);
-        }, "text-action");
         Label(body, "프로젝트는 이 기기에 저장됩니다.", "meta");
         Action(footer, "새 프로젝트", StartProject, "primary");
     }
     void RoomForm()
     {
-        if (HasAnalyzedPlan) AddAnalysisPreview(body); else AddPlanPreview(body);
+        if (!HasAnalyzedPlan) AddPlanPreview(body);
         Action(body, "도면 이미지 변경", () => Go(11), "text-action");
         Name("프로젝트명", data.name, v => data.name = v);
 
-        if(HasAnalyzedPlan) {
-            Label(body,"도면 전체의 실제 크기","section-title");
-            Text("분석 미리보기에서 건물의 왼쪽 끝부터 오른쪽 끝까지 실제 길이를 입력해 주세요. 사진 여백은 제외합니다. 세로 길이는 도면 비율을 유지해 계산합니다.");
-            UnityEngine.UIElements.Button next=null;
-            var confirmed=new Toggle("입력한 너비를 실제 길이로 확인했습니다") {value=data.planScaleConfirmed};
-            Label depthLabel=null;
-            Number("너비 (m)",data.w,v=>{data.w=Mathf.Clamp(v,.5f,100);data.d=data.w*data.floorplan.depth/data.floorplan.width;data.planScaleConfirmed=false;confirmed.SetValueWithoutNotify(false);next?.SetEnabled(false);if(depthLabel!=null)depthLabel.text=$"도면 비율로 계산한 깊이: {data.d:0.##} m";});
-            depthLabel=Label(body,$"도면 비율로 계산한 깊이: {data.d:0.##} m","meta");
-            Number("높이 (m)",data.h,v=>data.h=Mathf.Clamp(v,.5f,10));
-            Label(body,"높이는 벽의 실제 높이를 입력합니다. AI가 사진만으로 실제 길이나 벽 높이를 측정하는 것은 아닙니다.","note");
-            body.Add(confirmed);confirmed.RegisterValueChangedCallback(e=>{data.planScaleConfirmed=e.newValue;dirty=true;next?.SetEnabled(e.newValue);});
-            Action(body,"구성 방법 다시 선택",()=>Go(10),"text-action");
-            next=Action(footer,"가구 등록으로",()=>Go(3),"primary");next.SetEnabled(data.planScaleConfirmed);return;
-        }
+        if (HasAnalyzedPlan) { PlanCalibrationForm(); return; }
         Label(body, "도면 입력 화면에서 AI 분석을 완료해 주세요.", "note");
         Action(footer, "도면 입력으로", () => Go(11), "primary");
     }
-    void FurnitureTypes()
+    void FurnitureTypes(VisualElement controls)
     {
-        var sources = Box(body, "segments add-sources");
+        var sources = Box(controls, "segments add-sources");
         SourceTab("제품 목록", FurnitureSource.Catalog);
         SourceTab("상품 링크", FurnitureSource.Link);
+        SourceTab("사진 가구", FurnitureSource.Photo);
         SourceTab("기본 가구", FurnitureSource.Basic);
 
         void SourceTab(string title, FurnitureSource source)
@@ -278,7 +388,13 @@ public partial class RoomPrototype
         }
 
         Action(footer, "배치 편집으로", () => Go(4), "primary");
-        if (furnitureSource == FurnitureSource.Catalog) { CatalogUI(); return; }
+        if (furnitureSource == FurnitureSource.Catalog) { CatalogUI(controls); return; }
+        if (furnitureSource == FurnitureSource.Photo) {
+            BuyerPhotoEntry(body);
+            DrawBuyerPhotoLibrary(body);
+            AddRegistrySettings(body);
+            return;
+        }
         if (furnitureSource == FurnitureSource.Link) {
             ProductLinkUI();
             AddRegistrySettings(body);
@@ -296,6 +412,36 @@ public partial class RoomPrototype
         }
         Label(body, "기본 치수는 추정값입니다. 제품 정보나 실측값으로 확인해 주세요.", "note");
     }
+    void CatalogSelectionTools(VisualElement stage)
+    {
+        previewHint = Label(stage, "", "catalog-gesture-hint");
+        var row = Box(stage, "catalog-selection-bar");
+        catalogSelection = Label(row, "", "catalog-selection-name");
+        catalogSelection.name = "catalog-selection";
+        catalogRotateLeft = Action(row, "−15°", () => RotateSelected(-15), "catalog-tool");
+        catalogRotateRight = Action(row, "+15°", () => RotateSelected(15), "catalog-tool");
+        catalogRotateLeft.name = "catalog-rotate-left";
+        catalogRotateRight.name = "catalog-rotate-right";
+        catalogDelete = Action(row, "삭제", DeleteCatalogSelection, "catalog-tool delete-tool");
+        catalogDelete.name = "catalog-delete";
+        catalogUndo = Action(row, "되돌리기", UndoCatalogDeletion, "catalog-tool");
+        catalogUndo.name = "catalog-undo";
+        UpdateCatalogSelection();
+    }
+
+    void UpdateCatalogSelection()
+    {
+        if (screen != 3 || catalogSelection == null) return;
+        var item = SelectedFurniture;
+        catalogSelection.text = item == null ? "선택한 가구 없음" : item.name;
+        catalogSelection.tooltip = catalogSelection.text;
+        catalogRotateLeft.SetEnabled(item != null && !item.removed);
+        catalogRotateRight.SetEnabled(item != null && !item.removed);
+        catalogDelete.SetEnabled(item != null);
+        catalogUndo.style.display = CanUndoCatalogDeletion ? DisplayStyle.Flex : DisplayStyle.None;
+        catalogUndo.SetEnabled(CanUndoCatalogDeletion);
+    }
+
     void EditorForm()
     {
         rotationSlider = null;
@@ -311,23 +457,21 @@ public partial class RoomPrototype
         }
 
         if (HasAnalyzedPlan) PlanPlacementTools();
-        if (SelectedFurniture != null) {
-            var details = new Foldout { name = "furniture-details", text = "가구 세부 편집", value = furnitureDetailsExpanded };
-            details.AddToClassList("editor-details");
-            details.RegisterValueChangedCallback(e => furnitureDetailsExpanded = e.newValue);
-            body.Add(details);
-            var destination = body;
-            body = details.contentContainer;
-            FurnitureDetailFields(SelectedFurniture);
-            body = destination;
-        }
         var roomActions = Box(body, "section-row editor-secondary-actions");
         Action(roomActions, "방 치수 수정", EditRoomSetup, "nav");
         Action(roomActions, "배치 검토", () => Go(5), "nav");
 
-        footer.AddToClassList("footer-actions");
-        Action(footer, "기기에 저장", () => Save(), "secondary");
-        Action(footer, "AR로 확인", RequestAR, "primary");
+        footer.AddToClassList("placement-footer");
+        if (SelectedFurniture != null || CanUndoCatalogDeletion) {
+            var actions = Box(footer, "placed-edit-actions");
+            if (SelectedFurniture != null)
+                Action(actions, "선택한 가구 삭제하기", DeleteCatalogSelection, "placed-delete").name = "editor-delete";
+            if (CanUndoCatalogDeletion)
+                Action(actions, "삭제 되돌리기", UndoCatalogDeletion, "placed-undo").name = "editor-undo";
+        }
+        var saveActions = Box(footer, "footer-actions");
+        Action(saveActions, "기기에 저장", () => { if (Save()) RefreshEditorSelection(); }, "secondary");
+        Action(saveActions, "AR로 확인", RequestAR, "primary");
     }
     void FurnitureDetailFields(FurnitureData f)
     {
@@ -401,6 +545,10 @@ public partial class RoomPrototype
         }
         Label(body, "AR 확인: " + (!dirty && data.arRevision == data.layoutRevision ? "현재 리비전 확인" : dirty && data.arRevision > 0 ? "배치 변경 · 다시 확인 필요" : "미확인"), "review-row");
         Label(body, "검토 결과와 AR 확인 여부는 별개입니다. 추정 치수는 실제 값으로 확인해 주세요.", "note");
+        if (screen == 5 && SelectedFurniture != null)
+            Action(body, "가구 정보 수정", () => {
+                sizeTab = false; renameFurniture = false; Go(FurniturePrecisionScreen);
+            }, "text-action");
         Action(body, "배치 편집으로", () => Go(4), "text-action");
         Label(body, "앱 데이터를 삭제하면 저장한 프로젝트도 삭제됩니다.", "meta");
         footer.AddToClassList("footer-actions");
@@ -428,19 +576,23 @@ public partial class RoomPrototype
             previewTexture = new RenderTexture(w, h, 24); previewTexture.Create();
         }
         cam.targetTexture = previewTexture; previewImage.image = previewTexture; cam.rect = new Rect(0, 0, 1, 1);
-        cam.aspect = (float)w / h;
+        cam.aspect = r.width / r.height;
+        if (HasAnalyzedPlan) UpdatePreviewCamera();
     }
     void ApplySafeArea()
     {
         if (root == null || uiPanel == null || Screen.width <= 0 || Screen.height <= 0) return;
         bool wide = OnCameraScreen && Screen.width > Screen.height;
-        var resolution = wide ? new Vector2Int(780, 360) : new Vector2Int(360, 780);
+        bool wideDesign = !OnCameraScreen && WideDesign;
+        var resolution = wide ? new Vector2Int(780, 360) :
+            wideDesign ? new Vector2Int(1000, 680) : new Vector2Int(360, 780);
         if (uiPanel.referenceResolution != resolution) {
             uiPanel.referenceResolution = resolution;
-            uiPanel.match = wide ? 1f : 0f;
+            uiPanel.match = wide || wideDesign ? 1f : 0f;
         }
         root.EnableInClassList("ar-landscape", wide);
-        float scale = 360f / (wide ? Screen.height : Screen.width);
+        root.EnableInClassList("wide-design", wideDesign);
+        float scale = wide || wideDesign ? (float)resolution.y / Screen.height : (float)resolution.x / Screen.width;
         var safe = Screen.safeArea;
         root.style.paddingTop = (Screen.height - safe.yMax) * scale;
         root.style.paddingLeft = safe.xMin * scale;
@@ -470,6 +622,7 @@ public partial class RoomPrototype
         CloseSellerService();
 #endif
         EndPreviewGesture(); CancelPlanAnalysis(); ReleasePlanAssets(); ReleaseAnalyzedPlanAssets();
+        catalogPreviews.Dispose();
         FurnitureVisualMeshes.ClearCache();
         if (previewTexture != null) { previewTexture.Release(); Destroy(previewTexture); }
     }

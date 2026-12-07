@@ -1,4 +1,4 @@
-"""Export one private seller job, generate on offline CUDA, attach output for review."""
+"""List private seller drafts, prepare an offline GPU job and attach its model for review."""
 import argparse
 import hashlib
 import http.client
@@ -12,9 +12,12 @@ from urllib.parse import urlsplit
 
 MODEL = "microsoft/TRELLIS-image-large"
 REVISION = "25e0d31ffbebe4b5a97464dd851910efc3002d96"
+# Existing campus jobs and receipts use this byte-for-byte November runner and lock.
 RUNNER_HASH = "95d507cdcba8ec8433b6538f9349ee27ac1a46488bd11b3be20874190676b3ef"
 MANIFEST_HASH = "841b30f91f4f32c55b0ddf435052a2cdf27a2c9aaf170f5212de65f37bc1bcdc"
 LOCK_HASH = "6fe257daa8d9ac260bb3dcfab236a30bfb36421a693f3796c5cc3a16908610f6"
+PORTABLE_RUNNER_HASH = "5836f97ca433c790dbdb3c34cbee637d61d7e115f03f4f5ce9d9da967f3f4094"
+PORTABLE_LOCK_HASH = "aba553789118856f88d9d9852a91086674594849cb44c49a236bd16f63d9e9d8"
 
 
 def sha(path):
@@ -25,8 +28,8 @@ def sha(path):
     return h.hexdigest()
 
 
-def verified(path, expected):
-    if sha(path) != expected:
+def verified(path, expected, *alternatives):
+    if sha(path) not in (expected, *alternatives):
         raise ValueError("File checksum mismatch: " + path.name)
     return path
 
@@ -52,12 +55,14 @@ class SellerClient:
         if not self.token:
             raise ValueError("Set ROOM_AR_SELLER_TOKEN locally")
 
-    def api(self, draft_id, data=None, expected=None):
-        if not re.fullmatch(r"[a-f0-9]{32}", draft_id):
+    def api(self, draft_id=None, data=None, expected=None):
+        if draft_id is None and data is not None:
+            raise ValueError("Choose a draft before uploading a model")
+        if draft_id is not None and not re.fullmatch(r"[a-f0-9]{32}", draft_id):
             raise ValueError("Invalid draft ID")
-        http = http.client.HTTPSConnection if self.address.scheme == "https" else http.client.HTTPConnection
-        conn = http(self.address.hostname, self.address.port, timeout=30)
-        path = "/api/seller/drafts/" + draft_id
+        connection_type = http.client.HTTPSConnection if self.address.scheme == "https" else http.client.HTTPConnection
+        conn = connection_type(self.address.hostname, self.address.port, timeout=30)
+        path = "/api/seller/drafts" + ("/" + draft_id if draft_id is not None else "")
         headers = {"Authorization": "Bearer " + self.token}
         try:
             if data is None:
@@ -106,15 +111,64 @@ def prepare_photo(path, output):
     composite.crop(crop).resize((518, 518), Image.Resampling.LANCZOS).save(output, format="PNG")
 
 
+def job_measurements(draft):
+    # Imported on the registry side only; the offline GPU needs just this script.
+    from registry_store import PART_DIMENSIONS
+
+    values = {key: draft[key] for key in ("widthMm", "depthMm", "heightMm")}
+    for key in ("visualHeightMm", *PART_DIMENSIONS):
+        if draft.get(key):
+            values[key] = draft[key]
+    return values
+
+
+def summary(draft):
+    if draft["state"] == "approved":
+        state = "published"
+    elif draft["visualMeshSha256"]:
+        state = "awaiting-review"
+    else:
+        state = "awaiting-model"
+    return {"id": draft["id"], "state": state, "type": draft["type"],
+            "name": draft["name"], "option": draft["option"]}
+
+
+def list_drafts(client, state):
+    result = []
+    for draft in client.api()["drafts"]:
+        row = summary(draft)
+        if state == "all" or row["state"] == state or (state == "open" and row["state"] != "published"):
+            result.append(row)
+    return result
+
+
+def describe_draft(client, draft_id):
+    draft = client.api(draft_id)
+    return {**summary(draft), "source": draft["source"],
+            "measurementSource": draft.get("measurementSource"), "measurementsMm": job_measurements(draft),
+            "photos": [{"index": i, "url": url} for i, url in enumerate(draft["photos"])]}
+
+
 def snapshot(draft, index):
     if draft["state"] != "draft" or not 0 <= index < len(draft["photos"]):
         raise ValueError("Choose a photo from an unpublished draft")
     fields = ("id", "productId", "source", "name", "option", "type", "widthMm", "depthMm", "heightMm", "visualHeightMm")
     snapshot = {k: draft[k] for k in fields}
+    # Updating with only the measured values preserves fingerprints of existing
+    # work orders that were exported before optional component fields existed.
+    snapshot.update(job_measurements(draft))
     # Keep seller product and image URLs (including any signed queries) off the cluster.
     snapshot["photo"] = draft["photos"][index]
     encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def prepare_image_job(image, directory, fields=None):
+    prepared = directory / "input.png"
+    prepare_photo(image, prepared)
+    save(directory / "job.json", {**(fields or {}), "schema": 1,
+         "photoSha256": sha(image), "inputSha256": sha(prepared),
+         "model": MODEL, "revision": REVISION})
 
 
 def export_job(client, draft_id, image, index, dest):
@@ -126,11 +180,9 @@ def export_job(client, draft_id, image, index, dest):
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
         stage = Path(temp, "job")
         stage.mkdir()
-        prepared = stage / "input.png"
-        prepare_photo(image, prepared)
-        save(stage / "job.json", {"schema": 1, "draft": draft_id, "photoIndex": index,
+        prepare_image_job(image, stage, {"draft": draft_id, "photoIndex": index,
              "draftFingerprint": fingerprint, "previousMesh": draft["visualMeshSha256"] or "none",
-             "photoSha256": sha(image), "inputSha256": sha(prepared), "model": MODEL, "revision": REVISION})
+             "measurementsMm": job_measurements(draft)})
         stage.rename(dest)
 
 
@@ -139,22 +191,22 @@ def generate(job_dir, runtime, weights):
     import subprocess
     import sys
     from time import monotonic
+    job_dir, runtime, weights = job_dir.resolve(), runtime.resolve(), weights.resolve()
     job = load(job_dir / "job.json")
     if (job["schema"], job["model"], job["revision"]) != (1, MODEL, REVISION):
         raise ValueError("Unknown job format or model")
     prepared = verified(job_dir / "input.png", job["inputSha256"])
-    runner = verified(runtime / "run_clean.py", RUNNER_HASH)
+    runner = verified(runtime / "run_clean.py", RUNNER_HASH, PORTABLE_RUNNER_HASH)
     manifest = verified(runtime / "runtime_manifest_clean.json", MANIFEST_HASH)
-    lock = load(verified(weights / "weights_lock.json", LOCK_HASH))
+    lock = load(verified(weights / "weights_lock.json", LOCK_HASH, PORTABLE_LOCK_HASH))
     pipeline = load(verified(weights / "pipeline.json", lock["pipeline_config"]["sha256"]))
     # The campus pipeline points to a sibling HF snapshot cache using relative model
     # prefixes; the actual checkpoints are not copied into weights/ckpts.
     hashes = {entry["name"]: entry["sha256"] for entry in lock["files"]}
-    verified(Path(lock["dino_checkpoint"]), hashes["DINOv2"])
-    for prefix in pipeline["args"]["models"].values():
-        for suffix in (".json", ".safetensors"):
-            filename = Path(prefix + suffix).name
-            verified(weights / (prefix + suffix), hashes["ckpts/" + filename])
+    dino = weights / "auxiliary" / Path(lock["dino_checkpoint"]).name
+    if not dino.is_file():
+        dino = Path(lock["dino_checkpoint"])
+    verified(dino, hashes["DINOv2"])
     if (job_dir / "result.json").exists():
         raise ValueError("Job already has a generated result")
     with tempfile.TemporaryDirectory(dir=job_dir) as temp:
@@ -162,7 +214,18 @@ def generate(job_dir, runtime, weights):
         os.symlink(runtime / "mesh_runtime_clean", work / "mesh_runtime_clean")
         os.symlink(manifest, work / manifest.name)
         os.symlink(prepared, work / "input.png")
-        os.symlink(weights, work / "weights")
+        # The original lock records absolute campus paths. Bind these same verified
+        # checkpoints into a private, relocatable pipeline without editing the install.
+        bound_weights = work / "weights"
+        (bound_weights / "ckpts").mkdir(parents=True)
+        for name, prefix in pipeline["args"]["models"].items():
+            filename = Path(prefix).name
+            for suffix in (".json", ".safetensors"):
+                checkpoint = verified(weights / (prefix + suffix), hashes["ckpts/" + filename + suffix])
+                (bound_weights / "ckpts" / (filename + suffix)).symlink_to(checkpoint)
+            pipeline["args"]["models"][name] = "ckpts/" + filename
+        save(bound_weights / "pipeline.json", pipeline)
+        save(bound_weights / "weights_lock.json", {**lock, "dino_checkpoint": str(dino)})
         variant = {"id": "seller25", "steps": 25, "cfg": 5.0, "seed": 42, "input": "single"}
         save(work / "experiment.json", {"variants": [variant]})
         save(work / "experiment_followup.json", {"variants": []})
@@ -222,6 +285,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--registry", default="http://127.0.0.1:8765")
     commands = p.add_subparsers(dest="cmd", required=True)
+    listing = commands.add_parser("list", help="List submitted options without product or photo URLs")
+    listing.add_argument("--state", choices=("open", "awaiting-model", "awaiting-review", "published", "all"),
+                         default="open", help="Default: unpublished options waiting for modeling or review")
+    show = commands.add_parser("show", help="Show one draft's measurements and numbered private photo URLs")
+    show.add_argument("--draft", required=True)
     exp = commands.add_parser("export")
     exp.add_argument("--draft", required=True)
     exp.add_argument("--image", type=Path, required=True)
@@ -234,15 +302,26 @@ def main():
     attach_parser = commands.add_parser("attach")
     attach_parser.add_argument("--job", type=Path, required=True)
     args = p.parse_args()
+    if args.cmd == "generate":
+        client = None
+    else:
+        client = SellerClient(args.registry)
+    if args.cmd in ("list", "show"):
+        result = list_drafts(client, args.state) if args.cmd == "list" else describe_draft(client, args.draft)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     job = args.job.resolve()
     if args.cmd == "generate":
         generate(job, args.runtime.resolve(), args.weights.resolve())
     elif args.cmd == "export":
-        export_job(SellerClient(args.registry), args.draft, args.image, args.photo_index, job)
+        export_job(client, args.draft, args.image, args.photo_index, job)
     else:
-        attach(SellerClient(args.registry), job)
+        attach(client, job)
     print(f"Completed {args.cmd}: {job}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise SystemExit(str(exc)) from None

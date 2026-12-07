@@ -236,9 +236,10 @@ public static partial class LightweightMeshPlayCheck
         var renderers = Invoke<Transform>("ModelFor", furniture).GetComponentsInChildren<Renderer>();
         if (renderers.Length == 0) throw new InvalidOperationException("Missing furniture renderers");
         var properties = new MaterialPropertyBlock();
-        return renderers.Select(renderer => {
+        return renderers.SelectMany(renderer => {
             renderer.GetPropertyBlock(properties);
-            return properties.GetColor("_BaseColor");
+            return renderer.sharedMaterials.Select(material => properties.HasColor("_BaseColor")
+                ? properties.GetColor("_BaseColor") : material.GetColor("_BaseColor"));
         }).ToArray();
     }
 
@@ -259,7 +260,7 @@ public static partial class LightweightMeshPlayCheck
         var desk = Data.furniture[index];
         var original = new Vector2(desk.x, desk.z);
         float originalYaw = desk.yaw;
-        void SelectDesk() => Press(Root.Query<Button>().ToList().Single(b => b.text == desk.name || b.text == desk.name + " · 선택됨"));
+        void SelectDesk() => Press(PlacedFurnitureCard(desk));
         SelectDesk(); yield return Wait();
         // This L room has its missing corner on the lower right. Its interior corner
         // follows the edited outline, even after resizing, mirroring and rotating it.

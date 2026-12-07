@@ -1,5 +1,9 @@
 # AI 파트
 
+## 상품 사진을 3D로 변환
+
+판매자 화면의 **사진으로 3D 모델 생성**은 업로드한 사진으로 Microsoft TRELLIS-image-large를 실행합니다. 생성한 형상에 상품 치수를 적용해 판매자 검토 화면에 올리고, 승인된 모델을 구매자에게 제공합니다. 사진 파일만 시험할 때는 GPU 연결을 설정한 뒤 저장소 루트에서 `python3 server/photo_to_3d.py 의자.png`를 실행하면 같은 폴더에 `의자.glb`가 생성됩니다. [사진 입력과 GPU 연결 방법](../server/seller-worker.md) · [TRELLIS 실행 코드](trellis_runtime/README.md)
+
 ## 역할
 
 - **도면 분석**: 도면에서 벽·문·창문 등 구조를 추출하고 3D 공간 구성에 필요한 데이터로 변환합니다.

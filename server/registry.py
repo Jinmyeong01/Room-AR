@@ -2,6 +2,7 @@
 """Local Room-AR seller registry and buyer lookup HTTP service."""
 import argparse
 from functools import partial
+import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -11,10 +12,14 @@ import os
 from pathlib import Path
 import re
 import secrets
+import threading
+
+import buyer_models
 from urllib.parse import parse_qs, urlsplit
 
 from registry_store import Conflict, MAX_MESH, NotFound, Registry
 from phone_ar import Handoffs, PhoneError, handle_ar, loopback_request, phone_origin, serve_model
+from trellis_jobs import GenerationQueue, MAX_PHOTO, PHOTO_TYPES, configuration
 
 
 class HttpError(Exception):
@@ -92,7 +97,11 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self):
         parts = urlsplit(self.path)
         route = parts.path
+        if getattr(self.server, "developer_only", False) and route not in ("/developer", "/buyer/mesh-preview.js") and not route.startswith("/api/developer/"):
+            raise NotFound("Unknown route")
         if (route.startswith("/api/ar/") or route.startswith("/ar/")) and handle_ar(self, route):
+            return
+        if buyer_models.handle(self, route, parts.query):
             return
         quicklook = re.fullmatch(r"/api/products/(reg-[a-f0-9]{32})/model\.usdz", route)
         if quicklook and self.command in ("GET", "HEAD"):
@@ -130,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if route.startswith("/api/seller/"):
             self._auth()
+            private_route = re.match(r"/api/seller/(?:drafts|demo-mesh)/([a-f0-9]{32})(?:/|$)",route)
+            if private_route:
+                self.store.ensure_seller_draft(private_route[1])
             if self.command == "GET" and route == "/api/seller/requests":
                 return self._json(self.store.requests())
             if self.command == "GET" and route == "/api/seller/drafts":
@@ -139,6 +151,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(inspect_product(self._data().get("url")))
             if self.command == "POST" and route == "/api/seller/drafts":
                 return self._json(self.store.draft(self._data()), 201)
+            if self.command == "GET" and route == "/api/seller/generation/config":
+                try:
+                    configuration()
+                except (ValueError, RuntimeError) as exc:
+                    return self._json({"configured": False, "message": str(exc)})
+                return self._json({"configured": True, "message": "사진을 등록하면 TRELLIS로 모델을 생성합니다."})
+            generation = re.fullmatch(r"/api/seller/drafts/([a-f0-9]{32})/generation(/photo)?", route)
+            if generation:
+                draft_id, photo_route = generation.groups()
+                queue = self.server.generations
+                if self.command == "GET":
+                    if photo_route:
+                        content_type, photo, digest = queue.photo(draft_id)
+                        return self._send(200, content_type, photo, {"ETag": f'"{digest}"'})
+                    return self._json(queue.status(draft_id))
+                if self.command == "POST" and not photo_route:
+                    data = self._body(MAX_PHOTO, PHOTO_TYPES)
+                    return self._json(queue.submit(draft_id, data, self.headers.get_content_type()), 202)
             demo = re.fullmatch(r"/api/seller/demo-mesh/([a-f0-9]{32})", route)
             if demo and self.command == "POST":
                 from demo_mesh import mesh_for_draft
@@ -151,13 +181,18 @@ class Handler(BaseHTTPRequestHandler):
             if draft:
                 draft_id, action = draft.groups()
                 if self.command == "GET" and action == "mesh":
-                    return self._send(200, "application/octet-stream", self.store.draft_mesh(draft_id))
+                    mesh = self.store.draft_mesh(draft_id)
+                    digest = hashlib.sha256(mesh).hexdigest()
+                    return self._send(200, "application/octet-stream", mesh, {"ETag": f'"{digest}"'})
                 if self.command == "PUT" and action == "mesh":
                     data = self._body(MAX_MESH, {"application/octet-stream"})
                     return self._json(self.store.put_mesh(draft_id, data, self.headers.get("X-Expected-Mesh")))
                 if self.command == "POST" and action == "approve":
                     data = self._data()
-                    return self._json(self.store.approve(draft_id, data.get("visualMeshSha256")))
+                    digest = data.get("visualMeshSha256")
+                    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                        raise ValueError("검토한 모델을 다시 열고 수락해 주세요.")
+                    return self._json(self.store.approve(draft_id, digest))
 
         raise NotFound("Unknown route")
 
@@ -193,11 +228,30 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET = do_POST = do_PUT = handle_request
 
 
-def make_server(host, port, db, token, public_base_url=None):
-    factory = partial(Handler, store=Registry(db), seller_token=token)
-    server = ThreadingHTTPServer((host, port), factory)
+class RegistryServer(ThreadingHTTPServer):
+    generations = None
+    buyer_phone_relay = None
+
+    def server_close(self):
+        if self.buyer_phone_relay is not None:
+            self.buyer_phone_relay.shutdown()
+            self.buyer_phone_relay.server_close()
+            self.buyer_phone_relay = None
+        if self.generations is not None:
+            self.generations.close()
+        super().server_close()
+
+
+def make_server(host, port, db, token, public_base_url=None, *, developer_only=False, authorize_inference=None):
+    store = Registry(db)
+    factory = partial(Handler, store=store, seller_token=token)
+    server = RegistryServer((host, port), factory)
     try:
+        server.developer_token = os.environ.get("ROOM_AR_DEVELOPER_TOKEN", "")
+        server.developer_only = developer_only
+        server.generations = GenerationQueue(store, start_worker=not developer_only, authorize_inference=authorize_inference)
         server.handoffs = Handoffs()
+        server.phone_lock = threading.Lock()
         if public_base_url:
             server.phone_base_url = phone_origin(host, server.server_port, public_base_url)
         return server

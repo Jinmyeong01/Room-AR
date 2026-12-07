@@ -63,6 +63,50 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             self.store.put_mesh(draft, model(2))
 
+    def test_optional_dimensions_persist_across_review_and_new_versions(self):
+        ident = self.create(type="의자", seatMm=430, seatWidthMm=420, seatDepthMm=410)
+        reopened = Registry(self.path)
+        self.assertEqual(reopened.draft_info(ident)["seatMm"], 430)
+        listed = reopened.drafts()["drafts"][0]
+        self.assertEqual((listed["seatWidthMm"], listed["seatDepthMm"]), (420, 410))
+        first = reopened.put_mesh(ident, model())["visualMeshSha256"]
+        self.assertEqual(reopened.resolve(LINK)["status"], "unregistered")
+        reopened.approve(ident, first)
+        self.assertEqual(reopened.resolve(LINK)["products"][0]["seatMm"], 430)
+
+        update = self.create(type="의자", seatMm=460)  # Other optional dimensions are unknown this time.
+        second = self.store.put_mesh(update, model(2))["visualMeshSha256"]
+        self.assertEqual(self.store.resolve(LINK)["products"][0]["seatMm"], 430)
+        self.store.approve(update, second)
+        product = Registry(self.path).resolve(LINK)["products"][0]
+        self.assertEqual((product["seatMm"], product["visualMeshVersion"], product["visualMeshSha256"]),
+                         (460, "2", second))
+        self.assertNotIn("seatWidthMm", product)
+        self.assertNotIn("seatDepthMm", product)
+
+    def test_optional_measurements_accept_exact_envelope_and_omit_unknown(self):
+        cases = {
+            "의자": {"seatMm": 720, "seatWidthMm": 800, "seatDepthMm": 440},
+            "책상": {"topMm": 720, "legMm": 440, "clearanceHeightMm": 720},
+            "침대": {"underBedClearanceMm": 720, "drawerWidthMm": 800, "drawerDepthMm": 440, "drawerHeightMm": 720},
+            "옷장": {"interiorWidthMm": 800},
+        }
+        for category, values in cases.items():
+            for key, limit in values.items():
+                with self.subTest(category=category, key=key):
+                    info = self.store.draft_info(self.create(type=category, **{key: limit}))
+                    self.assertEqual(info[key], limit)
+                    with self.assertRaises(ValueError):
+                        self.create(type=category, **{key: limit + 1})
+        for unknown in (0, None):
+            draft = self.store.draft_info(self.create(type="의자", seatMm=unknown))
+            self.assertNotIn("seatMm", draft)
+        for value in (-1, "430", 430.5, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.create(type="의자", seatMm=value)
+        with self.assertRaises(ValueError):
+            self.create(type="침대", seatMm=430)
+
     def test_multiple_options_and_marketplace_urls_preserve_identity(self):
         for opt in ("화이트", "블랙"):
             ident = self.create(option=opt)
@@ -177,16 +221,36 @@ class HttpTests(unittest.TestCase):
                 query = "/api/products/resolve?" + urllib.parse.urlencode({"url": LINK})
                 self.assertEqual(api("GET", query)["status"], "unregistered")
                 self.assertEqual(api("POST", "/api/requests", {"url": LINK, "requesterId": "device_xyz"})["count"], 1)
-                d = api("POST", "/api/seller/drafts", BODY, True)["id"]
+                chair = {**BODY, "type": "의자", "seatMm": 450}
+                d = api("POST", "/api/seller/drafts", chair, True)["id"]
                 url = "/api/seller/drafts/" + d
                 digest = api("PUT", url + "/mesh", model(), True)["visualMeshSha256"]
-                self.assertEqual(api("GET", url + "/mesh", seller=True), model())
+                _, headers, reviewed = api("GET", url + "/mesh", seller=True, raw_response=True)
+                self.assertEqual(reviewed, model())
+                self.assertEqual(headers["ETag"], '"' + hashlib.sha256(reviewed).hexdigest() + '"')
+                self.assertEqual(api("GET", url, seller=True)["seatMm"], 450)
+                self.assertEqual(api("GET", query)["status"], "unregistered")
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    api("POST", url + "/approve", {}, True)
+                self.assertEqual(error.exception.code, 400)
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     api("GET", "/api/meshes/" + digest)
                 self.assertEqual(error.exception.code, 404)
-                api("POST", url + "/approve", {"visualMeshSha256": digest}, True)
+                # A developer updates the model after the seller viewed the first one.
+                replacement = api("PUT", url + "/mesh", model(2), True,
+                                  {"X-Expected-Mesh": digest})["visualMeshSha256"]
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    api("POST", url + "/approve", {"visualMeshSha256": digest}, True)
+                self.assertEqual(error.exception.code, 409)
+                self.assertEqual(api("GET", query)["status"], "unregistered")
+                _, headers, reviewed = api("GET", url + "/mesh", seller=True, raw_response=True)
+                self.assertEqual(headers["ETag"], '"' + hashlib.sha256(reviewed).hexdigest() + '"')
+                publish = {"visualMeshSha256": replacement}
+                receipt = api("POST", url + "/approve", publish, True)
+                self.assertEqual(api("POST", url + "/approve", publish, True), receipt)
                 p = api("GET", query)["products"][0]
-                self.assertEqual(api("GET", p["meshUrl"]), model())
+                self.assertEqual((p["seatMm"], p["visualMeshVersion"]), (450, "1"))
+                self.assertEqual(api("GET", p["meshUrl"]), model(2))
                 ar = "/api/products/" + p["id"] + "/model.usdz?v=" + p["visualMeshVersion"]
                 status, headers, package = api("GET", ar, raw_response=True)
                 self.assertEqual((status, headers.get_content_type()), (200, "model/vnd.usdz+zip"))

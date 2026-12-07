@@ -15,7 +15,7 @@ public partial class RoomPrototype
         AllowAutoRedirect = false, UseCookies = false
     });
 
-    async Task<byte[]> RegistryBytes(string endpoint, string route, string payload, int limit, CancellationToken token)
+    async Task<byte[]> RegistryBytes(string endpoint, string route, string payload, int limit, CancellationToken token, string bearer = null)
     {
         bool allowed = RoomRegistrySettings.IsValid(endpoint);
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
@@ -23,6 +23,8 @@ public partial class RoomPrototype
 #endif
         if (!allowed) throw new InvalidDataException("서버 연결 설정에서 주소를 확인해 주세요.");
         using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, endpoint.TrimEnd('/') + route);
+        if (bearer != null)
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
         if (payload != null) request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
         using var response = await registryClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) throw new HttpRequestException("서버가 요청을 처리하지 못했습니다 (" + (int)response.StatusCode + ").");

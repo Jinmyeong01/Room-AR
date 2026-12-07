@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 enum HandoffError: LocalizedError {
@@ -15,7 +16,7 @@ enum HandoffError: LocalizedError {
 
 struct HandoffLink {
     let base: URL
-    init(_ input: String) throws {
+    init(_ input: String, isOnLAN: ([UInt8]) -> Bool = LANIPv6.contains) throws {
         var raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard raw.utf8.count <= 2048 else { throw HandoffError.link }
         if let wrapper = URLComponents(string: raw), wrapper.scheme == "roomar-layout" {
@@ -28,21 +29,66 @@ struct HandoffLink {
         guard let url = URLComponents(string: raw), url.scheme == "http", let host = url.host,
               url.user == nil, url.password == nil, let port = url.port, (1...65535).contains(port),
               url.query == nil, url.fragment == nil else { throw HandoffError.link }
-        let pieces = host.split(separator: ".", omittingEmptySubsequences: false)
-        let octets = pieces.compactMap { UInt8($0) }
-        guard octets.count == 4, pieces.count == 4, octets.map(String.init).joined(separator: ".") == host,
-              octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
-                (octets[0] == 172 && (16...31).contains(octets[1])) else { throw HandoffError.link }
+        let authority: String
+        if host.contains(":") {
+            let literal = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+            var address = in6_addr()
+            guard !literal.contains("%"), !literal.utf8.contains(0),
+                  inet_pton(AF_INET6, literal, &address) == 1 else { throw HandoffError.link }
+            let bytes = withUnsafeBytes(of: address) { Array($0) }
+            guard (bytes[0] & 0xe0 == 0x20 || bytes[0] & 0xfe == 0xfc), isOnLAN(bytes)
+            else { throw HandoffError.link }
+            authority = "[" + literal + "]"
+        } else {
+            let pieces = host.split(separator: ".", omittingEmptySubsequences: false)
+            let octets = pieces.compactMap { UInt8($0) }
+            guard octets.count == 4, pieces.count == 4, octets.map(String.init).joined(separator: ".") == host,
+                  octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
+                    (octets[0] == 172 && (16...31).contains(octets[1])) else { throw HandoffError.link }
+            authority = host
+        }
         let path = url.percentEncodedPath
         let expression = "^/ar/[a-zA-Z0-9_-]{32}/?$"
         guard path.range(of: expression, options: .regularExpression) != nil,
-              let baseURL = URL(string: "http://\(host):\(port)" + (path.hasSuffix("/") ? path : path+"/"))
+              let baseURL = URL(string: "http://\(authority):\(port)" + (path.hasSuffix("/") ? path : path+"/"))
         else { throw HandoffError.link }
         base = baseURL
     }
 }
 
-// No redirects, cookies, cache or proxy are needed for the explicit private IPv4 address.
+enum LANIPv6 {
+    static func sameSubnet(_ target: [UInt8], local: [UInt8], mask: [UInt8]) -> Bool {
+        guard target.count == 16, local.count == 16, mask.count == 16, mask.contains(where: { $0 != 0 })
+        else { return false }
+        return target.indices.allSatisfy { i in (target[i] & mask[i]) == (local[i] & mask[i]) }
+    }
+
+    static func contains(_ target: [UInt8]) -> Bool {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0, let first else { return false }
+        defer { freeifaddrs(first) }
+        let requiredFlags = UInt32(IFF_UP | IFF_RUNNING | IFF_BROADCAST)
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let interface = cursor?.pointee {
+            cursor = interface.ifa_next
+            guard interface.ifa_flags & requiredFlags == requiredFlags,
+                  interface.ifa_flags & UInt32(IFF_LOOPBACK | IFF_POINTOPOINT) == 0,
+                  let local = bytes(interface.ifa_addr), let mask = bytes(interface.ifa_netmask)
+            else { continue }
+            if sameSubnet(target, local: local, mask: mask) { return true }
+        }
+        return false
+    }
+
+    private static func bytes(_ pointer: UnsafeMutablePointer<sockaddr>?) -> [UInt8]? {
+        guard let pointer, pointer.pointee.sa_family == AF_INET6,
+              Int(pointer.pointee.sa_len) >= MemoryLayout<sockaddr_in6>.size else { return nil }
+        let address = UnsafeRawPointer(pointer).assumingMemoryBound(to: sockaddr_in6.self).pointee.sin6_addr
+        return withUnsafeBytes(of: address) { Array($0) }
+    }
+}
+
+// Only the numeric address selected by the handoff can receive these requests.
 private final class SameOriginDownload: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -55,6 +101,7 @@ enum Handoff {
         config.timeoutIntervalForRequest = 12
         config.timeoutIntervalForResource = 45
         config.httpShouldSetCookies = false
+        config.allowsCellularAccess = false
         config.connectionProxyDictionary = [:]
         let session = URLSession(configuration: config, delegate: SameOriginDownload(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }

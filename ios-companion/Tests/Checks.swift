@@ -48,8 +48,9 @@ struct Checks {
         for i in 0..<2 { for v in faces { word(UInt32(4*i+v),&bytes) } }
         func points(_ pairs: [(Double,Double)]) -> [[String:Double]] { pairs.map { ["x":$0.0,"z":$0.1] } }
         let rectangle = ["outline":points([(-3,-3),(3,-3),(3,3),(-3,3)])]
-        func details(_ floor: [String:Any]?, entries: [[String:Any]]) throws -> Data {
+        func details(_ floor: [String:Any]?, entries: [[String:Any]], appearance: [String:Any]? = nil) throws -> Data {
             var json: [String:Any] = ["name":"테스트 배치","modelCredit":"원작자","widthMm":2800,"depthMm":1000,"heightMm":770]
+            if let appearance { json["appearance"] = appearance }
             if let floor { json["layout"] = ["items":entries,"floor":floor] }
             return try JSONSerialization.data(withJSONObject: json)
         }
@@ -59,6 +60,16 @@ struct Checks {
         require(scene.name == "테스트 배치" && scene.credit == "원작자","User-facing handoff metadata")
         require(scene.items.map(\.label) == ["식탁 의자 1","식탁 의자 2"],"Separate duplicate instances")
         require(scene.items.map(\.pose) == original,"Recorded positions and different initial yaws")
+        let slots:[UInt8] = [0,1,0,1,1,0,1,0]
+        let wire:[String:Any] = ["palette":["#f0eeea","#181818"],"faceMaterials":Data(slots).base64EncodedString()]
+        let colored = try LayoutScene(details:try details(rectangle,entries:entries,appearance:wire),mesh:bytes)
+        require(colored.items.allSatisfy { $0.palette == [0xf0eeea,0x181818] } &&
+                colored.items[0].faceMaterials == [0,1,0,1] && colored.items[1].faceMaterials == [1,0,1,0],
+                "Each furniture instance receives its own original-order per-face palette")
+        rejects("Out-of-range face material") {
+            _ = try LayoutScene(details:try details(rectangle,entries:entries,appearance:[
+                "palette":["#ffffff","#000000"],"faceMaterials":Data(repeating:2,count:8).base64EncodedString()]),mesh:bytes)
+        }
         var posed = original
         for (i,item) in scene.items.enumerated() {
             require(item.vertices.count == 4 && item.indices.count == 12,"Independent geometry")

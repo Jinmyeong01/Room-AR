@@ -8,6 +8,7 @@ using UnityEditor.XR.Management;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
 
 public static class ARValidation
 {
@@ -31,6 +32,11 @@ public static class ARValidation
         Check(!RoomARSession.TryAlignment(Vector3.zero, new Vector3(0,0,.2f), out _), "Reject short direction baseline");
         Check(!RoomARSession.TryAlignment(Vector3.zero, new Vector3(0,.3f,2), out _), "Reject points on a different height");
         Check(!RoomARSession.TryAlignment(Vector3.zero, new Vector3(float.NaN,0,2), out _), "Reject invalid coordinates");
+        Check(RoomARSession.AcceptLayoutFloor(PlaneClassifications.Floor, .02f, 1.4f, 0f), "Detected floor near the confirmed floor height");
+        Check(RoomARSession.AcceptLayoutFloor(PlaneClassifications.None, 0f, 1.4f, 0f), "Visible unclassified floor can be confirmed");
+        Check(!RoomARSession.AcceptLayoutFloor(PlaneClassifications.None, .55f, 1.4f, 0f), "Raised mattress cannot replace an observed or confirmed floor");
+        Check(!RoomARSession.AcceptLayoutFloor(PlaneClassifications.Table, .03f, 1.4f, 0f), "Table surface never becomes the layout floor");
+        Check(!RoomARSession.AcceptLayoutFloor(PlaneClassifications.None, 0f, 1.4f, null), "No tracked floor level requires another scan");
         var obj = new GameObject("AR Validation Temporary");
         try {
             var controller = obj.AddComponent<RoomARSession>();

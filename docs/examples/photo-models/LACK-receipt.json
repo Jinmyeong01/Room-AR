@@ -1,0 +1,45 @@
+{
+  "model": "microsoft/TRELLIS-image-large",
+  "modelRevision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+  "sampling": {
+    "id": "seller25",
+    "steps": 25,
+    "cfg": 5.0,
+    "seed": 42,
+    "input": "single"
+  },
+  "originalPhotoSha256": "ab61ffc17bc1a02d2275b294ac8efbcd22e887c2cb551d6968e806a4705affd4",
+  "preprocessedInputSha256": "b2ea6b2d03ec581ad8029d272969d89648ada7a6a555557745f795783bc9c48c",
+  "runtimeManifestSha256": "841b30f91f4f32c55b0ddf435052a2cdf27a2c9aaf170f5212de65f37bc1bcdc",
+  "rawInferenceGlbSha256": "8e8ab7d6be6bf0ee5d40099b2f17fabac55c1369c0d09f419970bfefbf897860",
+  "inferenceSeconds": 11.106775047257543,
+  "rawTriangles": 861964,
+  "reviewTriangles": 18000,
+  "sizeMm": {
+    "width": 550,
+    "depth": 550,
+    "height": 450
+  },
+  "reviewEvents": [
+    {
+      "revision": 1,
+      "event": "correction",
+      "roomMeshSha256": "11784ae620cfd4dd365397e055e82a3a3b5de5e2d2015b6ea32b679a7785aaca"
+    },
+    {
+      "revision": 2,
+      "event": "revised",
+      "roomMeshSha256": "6186f3bdce36f0e7e8ee56386f855bb3f3a6a1ad538b8b0cbeca83830d9cefb5"
+    },
+    {
+      "revision": 2,
+      "event": "confirmed",
+      "roomMeshSha256": "6186f3bdce36f0e7e8ee56386f855bb3f3a6a1ad538b8b0cbeca83830d9cefb5"
+    }
+  ],
+  "filesSha256": {
+    "LACK-v1.glb": "2cf5551d9feda7661aa7cac07c2368e1f16c5cae5d11bb2720a0f550639a4178",
+    "LACK-v1.usdz": "9f85f6080ab01837ced2bfd8cb36469f2a7bc3f08928f6cf75017734b40f5aeb",
+    "LACK-v2.glb": "918d2b379990d2aa1575fcfb6588c65b2b16ab043357f0d9609af7cf0494b764"
+  }
+}

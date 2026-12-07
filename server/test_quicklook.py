@@ -4,13 +4,31 @@ import re
 import struct
 import unittest
 import zipfile
+from pathlib import Path
 
-from quicklook import package_mesh
+from quicklook import floor_marker_package, package_mesh
 from test_registry import model
 from registry_store import NotFound
 
 
 class QuickLookTests(unittest.TestCase):
+    def test_image_anchored_layout_keeps_the_same_geometry_and_scale(self):
+        normal = package_mesh(model(), 600, 900, 1000)
+        marker = floor_marker_package(normal, 900)
+        with zipfile.ZipFile(io.BytesIO(normal)) as original, zipfile.ZipFile(io.BytesIO(marker)) as archive:
+            self.assertEqual(archive.namelist(), ['placement.usda', 'floor-card.png', 'model.usda'])
+            self.assertEqual(archive.read('model.usda'), original.read('model.usda'))
+            self.assertEqual(archive.read('floor-card.png'), Path(__file__).with_name('floor-card.png').read_bytes())
+            for entry in archive.infolist():
+                name, extra = struct.unpack_from('<HH', marker, entry.header_offset + 26)
+                self.assertEqual((entry.header_offset + 30 + name + extra) % 64, 0)
+                self.assertEqual(entry.compress_type, zipfile.ZIP_STORED)
+            stage = archive.read('placement.usda').decode()
+            for expected in ('preliminary:anchoring:type = "image"', 'physicalWidth = 16',
+                             'xformOp:scale = (100, 100, 100)', 'metersPerUnit = 0.01',
+                             'xformOp:translate = (0, 0, -65.000000)'):
+                self.assertIn(expected, stage)
+
     def test_aligned_stored_layer_and_normalized_geometry(self):
         raw = model()  # Unit tetrahedron with one vertex above the floor.
         # Offset all coordinates; export must cancel arbitrary capture origin.
