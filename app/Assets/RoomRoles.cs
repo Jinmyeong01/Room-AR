@@ -79,7 +79,7 @@ public partial class RoomPrototype
     {
         Label(body, "상품 등록", "hero-title");
         Text("등록할 옵션의 상품 링크를 준비하세요. 판매 페이지에서 사진과 조립 후 폭·깊이·높이를 가져오고, 빠진 값은 제원표나 실측값으로 채웁니다.");
-        Text("브라우저에서 초안을 저장하고 해당 옵션의 3D 모델을 확인해 공개하면 구매자가 같은 링크로 불러올 수 있습니다.");
+        Text("브라우저에서 초안을 저장하고 해당 옵션의 3D 모델을 확인해 공개하면 구매자가 해당 가구 종류 목록에서 찾아 배치할 수 있습니다.");
         var info = Label(body, "", "note");
         var open = new Button { text = "판매자 등록 화면 열기" };
         open.AddToClassList("action"); open.AddToClassList("primary"); body.Add(open);

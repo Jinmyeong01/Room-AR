@@ -69,8 +69,8 @@ canvas:active{cursor:grabbing}
 <label>높이 (cm)<input id="height" type="number" step="0.1" min="0.1" max="10000" inputmode="decimal"></label>
 </div><p class="hint">치수 세 가지를 입력하면 AR에서 그 크기로 볼 수 있어요. 생략하면 가장 긴 변을 1 m로 맞춥니다.</p>
 </details>
-<label class="file-action">사진 선택하고 3D 만들기<input id="file" type="file" required accept="image/jpeg,image/png,image/webp" aria-describedby="fileHint"></label>
-<p class="hint" id="fileHint">흰색 또는 투명한 배경에 가구 전체가 보이는 사진을 선택하면 변환이 시작됩니다. JPG, PNG, WebP · 최대 8 MB</p>
+<label class="file-action">사진 선택하고 3D 만들기<input id="file" type="file" required accept="image/jpeg,image/png,image/webp,image/avif,.avif" aria-describedby="fileHint"></label>
+<p class="hint" id="fileHint">흰색 또는 투명한 배경에 가구 전체가 보이는 사진을 선택하면 변환이 시작됩니다. JPG, PNG, WebP, AVIF · 최대 8 MB</p>
 <img id="picked" alt="선택한 가구 사진" hidden>
 <button type="submit" id="generate" hidden>선택한 사진으로 다시 시도</button>
 </form>
@@ -137,7 +137,7 @@ function errorMessage(message='') {
 async function request(path='', method='GET', data) {
     const headers={Authorization:'Bearer '+owner};
     const options={method,headers,cache:'no-store'};
-    if (data instanceof Blob) { options.body=data; headers['Content-Type']=data.type||'application/octet-stream'; }
+    if (data instanceof Blob) { options.body=data; headers['Content-Type']=checkFile(data); }
     else if (data!==undefined) {options.body=JSON.stringify(data);headers['Content-Type']='application/json';}
     const res=await fetch('/api/buyer/models'+path,options);
     if (!res.ok) {
@@ -277,8 +277,10 @@ function resetForm() {
     updateHistory();setActions();$('file').focus();
 }
 function checkFile(file) {
-    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) || file.size<=0 || file.size>8*1024*1024)
-        throw Error('8 MB 이하의 JPG, PNG 또는 WebP 사진을 선택해 주세요.');
+    const type=file?.type||(/\.avif$/i.test(file?.name)?'image/avif':'');
+    if (!file || !['image/jpeg','image/png','image/webp','image/avif'].includes(type) || file.size<=0 || file.size>8*1024*1024)
+        throw Error('8 MB 이하의 JPG, PNG, WebP 또는 AVIF 사진을 선택해 주세요.');
+    return type;
 }
 function metadata() {
     const name=$('name').value.trim();

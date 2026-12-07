@@ -8,33 +8,50 @@
 .measurements small{display:block;font-size:13px;line-height:1.45;color:#52665c}
 .measurements .row{align-items:flex-start}.measurements .row label{min-width:min(190px,100%)}
 .review-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.page-heading{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.page-heading a{color:#175c49}
 #modelState{font-weight:650;margin:0}.model-tools{border:0;border-top:1px solid #e0e7e2;border-radius:0;padding:12px 0 0}
 .model-tools label{margin-top:10px}
 .generation{margin:18px 0 8px}.generation input{max-width:540px}.generation p{margin:4px 0 8px}
+.photos button{flex:0 0 auto;display:grid;justify-items:center;gap:4px;color:#254736;background:white;border:2px solid #cfdbd3;font-size:13px;padding:5px;margin:0}
+.photos button[aria-pressed="true"]{border-color:#175c49;background:#edf6f0}.photos img{width:104px;height:82px}
+#photoChoices{border:0;padding:0;margin:12px 0}#photoChoices[hidden]{display:none}
 .model-pair{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.model-pair img{max-width:min(200px,100%);max-height:170px;object-fit:contain}
 .model-pair canvas{flex:1;min-width:min(260px,100%)}
+#presentation{max-width:175px;display:grid;gap:6px}#presentation[hidden],#buyerCategory[hidden]{display:none}
+#colorWheel{width:86px;height:86px;border-radius:50%;position:relative;touch-action:none;cursor:crosshair;border:1px solid #b6c2bc;background:radial-gradient(closest-side,white,transparent),conic-gradient(from 90deg,red,#ff0,lime,cyan,blue,magenta,red)}
+#colorWheel span{position:absolute;width:9px;height:9px;border:2px solid white;box-shadow:0 0 0 1px #28372e;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+#colorInputs{display:flex;align-items:center;gap:10px}#nativeColor{width:42px;height:40px;min-height:36px;padding:2px}
+#brightness{min-height:22px;padding:0;accent-color:#215944}#resetColor{padding:4px 8px;justify-self:start;font-size:13px}
+#buyerCategory{display:inline-block;margin:8px 0;color:#175c49}
 </style>
-<header><strong>Room-AR</strong><span>판매자용 등록 데모</span><a href="/" style="margin-left:auto;color:white">역할 선택</a></header><main><h1>가구 등록</h1>
+<header><strong>Room-AR</strong><span>판매자용 등록 데모</span><a href="/" style="margin-left:auto;color:white">역할 선택</a></header><main><div class="page-heading"><h1>가구 등록</h1><a id="openHistory" href="#registrationHistory">내 상품 열기</a></div>
 <label>판매자 키<input id="token" type="password" autocomplete="off" placeholder="Mac 앱에서 복사한 키 또는 발급받은 키"></label>
-<details><summary>등록 초안과 구매자 요청</summary><button class="alt" id="refresh">목록 새로고침</button><ul id="drafts"></ul><h2>등록 요청</h2><ul id="requests"></ul></details>
 <section><h2>상품과 옵션</h2><fieldset class="form" id="fields">
-<label>상품 링크<input id="source" type="url" placeholder="https://…"></label>
+<label>상품 링크 (필수)<input id="source" type="url" required placeholder="구매자가 상품을 보는 판매 페이지 주소"></label>
 <div><button id="inspect">상품 정보 가져오기</button><button class="alt" id="example">책상 예시 링크</button></div>
-<div class="row"><label>상품명<input id="name"></label><label>종류<select id="type"><option>의자</option><option>책상</option><option>침대</option><option>옷장</option></select></label><label>등록할 옵션<input id="option" value="단일 옵션"></label></div>
+<div class="row"><label>상품명<input id="name"></label><label>구매자 목록에 표시할 종류<select id="type"><option value="" disabled>종류 선택</option><option selected>의자</option><option>책상</option><option>침대</option><option>옷장</option></select></label><label>등록할 옵션<input id="option" value="단일 옵션"></label></div>
+<p class="note" id="typeHint" hidden></p>
 <div class="row"><label>치수 기준<select id="measurementSource"><option value="seller">판매자 실측</option><option value="page">상품 페이지</option><option value="spec">제조사 제원표</option><option value="snapshot">저장된 상품 자료</option></select></label><label>입력 단위<select id="unit"><option>mm</option><option>cm</option></select></label></div>
 <p class="note">조립을 마친 가구의 가장 넓은 폭, 앞뒤 깊이, 바닥부터 꼭대기까지 높이를 입력하세요. 포장 치수는 제외하세요.</p>
 <div class="row"><label>폭 (<span class="dim-unit">mm</span>)<input id="widthMm" type="number" min="0.1" step="any"></label><label>깊이 (<span class="dim-unit">mm</span>)<input id="depthMm" type="number" min="0.1" step="any"></label><label>높이 (<span class="dim-unit">mm</span>)<input id="heightMm" type="number" min="0.1" step="any"></label></div>
-<label>모델 표시 높이 (<span class="dim-unit">mm</span>, 프레임 단독 높이와 다를 때)<input id="visualHeightMm" type="number" min="0.1" step="any"></label>
+<details id="bedHeight" class="model-tools" hidden><summary>침대 프레임과 매트리스 포함 높이가 다른 경우</summary>
+<label>매트리스를 포함한 전체 높이 (<span class="dim-unit">mm</span>)<input id="visualHeightMm" type="number" min="0.1" step="any"></label>
+<small>위에 프레임 높이만 입력했고 모델에 매트리스가 포함된 경우에 입력하세요.</small></details>
 <div class="measurements">
-<h3>부위별 실측 치수 <small>선택 입력</small></h3>
+<h3><span id="partsTitle">부위별 실측 치수</span> <small>선택 입력</small></h3>
 <p id="measureHelp" class="note"></p>
 <div id="partFields" class="row"></div>
 </div>
-<label>추가 상품 사진 주소 (선택, 한 줄에 하나)<textarea id="photos" rows="2"></textarea></label><div class="photos" id="gallery"></div>
+<label>추가 상품 사진 주소 (선택)<textarea id="photos" rows="2" placeholder="사진 파일의 https:// 주소를 한 줄에 하나씩 입력하세요. 직접 사진을 올리면 비워 두세요."></textarea></label>
+<div id="productLinkHelp" hidden><span class="note" id="linkHint"></span> <button id="useProductLink" type="button" class="alt"></button></div>
 </fieldset>
+<fieldset id="photoChoices" hidden><legend>상품 사진</legend>
+<p class="note" id="galleryHint">3D로 만들 모습이 보이는 사진 한 장을 고르세요.</p>
+<div class="photos" id="gallery"></div></fieldset>
 <div class="generation" id="generateControls">
-<label>3D로 만들 가구 사진<input id="inputPhoto" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="photoHint"></label>
-<p class="note" id="photoHint">흰색 또는 투명한 배경에 가구 하나가 다 보이는 사진을 선택하세요. JPG, PNG, WebP 파일을 최대 8 MB까지 올릴 수 있습니다.</p>
+<label>내 사진으로 모델 만들기<input id="inputPhoto" type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif" aria-describedby="photoHint"></label>
+<p class="note" id="photoHint">흰색 또는 투명한 배경에 가구 하나가 다 보이는 사진을 선택하세요. JPG, PNG, WebP, AVIF 파일을 최대 8 MB까지 올릴 수 있습니다.</p>
 <button id="generate">사진으로 3D 모델 생성</button>
 </div>
 <button class="alt" id="save">초안만 저장</button>
@@ -44,19 +61,88 @@
 <p id="draftInfo" class="note">사진으로 3D 모델을 생성하면 이곳에서 결과를 확인할 수 있습니다.</p>
 <p id="draftRef" class="note" hidden></p>
 <div class="model-pair"><img id="sourcePhoto" alt="3D 모델 제작에 입력한 가구 사진" hidden>
-<canvas id="preview" width="520" height="340" hidden aria-label="검토할 모델, 좌우로 드래그하여 회전"></canvas></div>
+<canvas id="preview" width="520" height="340" hidden aria-label="검토할 모델, 좌우로 드래그하여 회전"></canvas>
+<fieldset id="presentation" hidden>
+<label>구매자 목록 분류<select id="reviewType"><option>의자</option><option>책상</option><option>침대</option><option>옷장</option></select></label>
+<label for="nativeColor">모델 대표 색상</label>
+<div id="colorInputs"><div id="colorWheel" aria-hidden="true" title="색상·채도 선택"><span></span></div>
+<input type="color" id="nativeColor" value="#8c9187" aria-label="RGB 색상 선택"></div>
+<label for="brightness">밝기</label><input type="range" id="brightness" min="0" max="100" value="100">
+<button type="button" id="resetColor" class="alt">모델 기본색</button></fieldset></div>
+<a id="buyerCategory" href="/buyer" hidden></a>
+<button class="alt" id="savePresentation" hidden>분류·색상 변경 저장</button>
 <button id="approve" disabled>등록 수락 · 구매자에게 공개</button>
-<details class="model-tools"><summary>예시 모델 또는 직접 제작한 모델 사용</summary>
-<button class="alt" id="sample" disabled>이 상품의 실험 모델 불러오기</button>
+<button id="askDeveloper" class="alt" type="button" aria-expanded="false" aria-controls="inquiryPanel" disabled>개발자에게 문의하기</button>
+<div id="inquiryPanel" hidden>
+<h3>이 상품의 문의 내역</h3><ul id="inquiryList"></ul>
+<label>문의 내용<textarea id="question" rows="2" maxlength="1000" placeholder="모델에서 수정이 필요한 부분이나 궁금한 점을 적어 주세요."></textarea></label>
+<button id="sendInquiry" type="button">문의 보내기</button><button class="alt" id="refreshInquiries" type="button">답변 새로고침</button>
+</div>
+<details class="model-tools" id="manualModel"><summary>이미 제작한 3D 파일이 있나요?</summary>
+<button class="alt" id="sample" disabled hidden>이 예시 상품의 기존 모델 사용</button>
 <label>제작한 경량 모델 업로드 (.bytes, RMV1)<input id="mesh" type="file" accept=".bytes,.rmv" disabled></label>
 </details></section>
-<output role="status" id="msg"></output></main>
+<details id="registrationHistory"><summary>등록 내역과 구매자가 요청한 상품</summary>
+<button class="alt" id="refresh">목록 새로고침</button>
+<h3>내 상품</h3><ul id="drafts"></ul><h3>구매자가 등록을 요청한 상품</h3><ul id="requests"></ul>
+</details><output role="status" id="msg"></output></main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), fields=['source','name','type','option','widthMm','depthMm','heightMm','visualHeightMm'];
 let draftId='', hash='', geometry=null, yaw=.5, active=false;
 let published=false, interaction=0, polling=false;
+let selectedColor=null, sourcePalette=null, reviewLoaded=false, publishedVersion=0;
+let hue=0, saturation=0, value=1;
+
+function rgb(hex) { return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)); }
+function showSwatch(hex) {
+    const [r,g,b]=rgb(hex).map(channel=>channel/255);
+    const max=Math.max(r,g,b), min=Math.min(r,g,b), delta=max-min;
+    if(delta) {
+        const segment=max===r?(g-b)/delta:max===g?2+(b-r)/delta:4+(r-g)/delta;
+        hue=(segment+6)%6*60;
+    }
+    saturation=max?delta/max:0; value=max;
+    paintPicker(hex);
+}
+function paintPicker(hex) {
+    $('nativeColor').value=hex; $('brightness').value=Math.round(value*100);
+    const pointer=$('colorWheel').firstElementChild, angle=hue*Math.PI/180;
+    pointer.style.left=(50+48*saturation*Math.cos(angle))+'%';
+    pointer.style.top=(50+48*saturation*Math.sin(angle))+'%';
+}
+function chooseWheelColor() {
+    function channel(n) {
+        const k=(n+hue/60)%6;
+        return Math.round(255*value*(1-saturation*Math.max(0,Math.min(k,4-k,1)))).toString(16).padStart(2,'0');
+    }
+    selectedColor='#'+channel(5)+channel(3)+channel(1); paintPicker(selectedColor); draw();
+}
+function updateWheel(event) {
+    const rect=$('colorWheel').getBoundingClientRect();
+    const x=2*(event.clientX-rect.left)/rect.width-1, y=2*(event.clientY-rect.top)/rect.height-1;
+    hue=(Math.atan2(y,x)*180/Math.PI+360)%360; saturation=Math.min(1,Math.hypot(x,y));
+    chooseWheelColor();
+}
+$('colorWheel').onpointerdown=e=>{if(!$('presentation').disabled&&e.button===0){e.target.setPointerCapture(e.pointerId);updateWheel(e)}};
+$('colorWheel').onpointermove=e=>{if($('colorWheel').hasPointerCapture(e.pointerId))updateWheel(e)};
+$('nativeColor').oninput=e=>{selectedColor=e.target.value;showSwatch(selectedColor);draw()};
+$('brightness').oninput=e=>{value=Number(e.target.value)/100;chooseWheelColor()};
+$('resetColor').onclick=()=>{selectedColor=null;showSwatch(sourcePalette?.palette[0]||'#8c9187');draw()};
+function loadPresentation(product) {
+    selectedColor=product.modelColor||null;
+    sourcePalette=product.sourceAppearance||null;
+    $('reviewType').value=product.type;
+    publishedVersion=product.publishedVersion||0;
+    showSwatch(selectedColor||sourcePalette?.palette[0]||'#8c9187');
+    reviewLoaded=true;
+}
+function presentationBody() {
+    return {visualMeshSha256:hash,type:$('reviewType').value,modelColor:selectedColor};
+}
 let generationState='idle', sourcePhotoURL='', sourcePhotoHash='', pendingSubmission=false, importedSource='';
+let importedPhotos=[], selectedPhoto='';
+function invalidField(id,message){$(id).focus();throw Error(message)}
 function status(s,error=false){$('msg').textContent=s;$('msg').classList.toggle('err',error)}
 function action(id,fn){$(id).addEventListener('click',()=>run(fn))}
 async function run(fn){if(active)return;active=true;interaction++;try{await fn()}catch(e){status(e.message,true)}finally{active=false}}
@@ -99,9 +185,15 @@ const measureExamples = {
     '침대':'프레임 아래의 빈 공간을 잽니다. 수납형이면 한 서랍의 안쪽 치수도 적을 수 있습니다.',
     '옷장':'옷장 전체 폭과 수납 한 칸의 안쪽 폭을 구분해 주세요. 서랍이 있으면 한 서랍의 안쪽 치수를 적습니다.',
 };
+let importedParts={}, categoryChoices=[];
 function showParts(values={}) {
     const kind=$('type').value, container=$('partFields');
     container.replaceChildren();
+    $('partsTitle').textContent=(kind?kind+' ':'')+'부위별 실측 치수';
+    $('bedHeight').hidden=kind!=='침대';
+    if(kind!=='침대') { $('bedHeight').open=false; $('visualHeightMm').value=''; }
+    $('typeHint').hidden=!categoryChoices.length;
+    $('typeHint').textContent=categoryChoices.length?'소파베드입니다. 접은 모습은 의자, 펼친 모습은 침대로 등록할 수 있습니다. 사진에 맞는 종류와 치수를 선택하세요.':'';
     $('measureHelp').textContent=parts[kind] ? measureExamples[kind]+' 확인한 값만 입력하세요.' : '가구 종류를 선택해 주세요.';
     for(const [key,title,description] of parts[kind]||[]) {
         const label=document.createElement('label'), unit=document.createElement('span');
@@ -115,7 +207,12 @@ function showParts(values={}) {
         label.append(title+' (',unit,')',input,help); container.append(label);
     }
 }
-$('type').addEventListener('change',()=>showParts());
+let typeEdited=false;
+$('type').addEventListener('change',()=>{
+    typeEdited=true;
+    const divisor=$('unit').value==='cm'?10:1;
+    showParts(Object.fromEntries(Object.entries(importedParts).map(([k,v])=>[k,v/divisor])));
+});
 showParts();
 let previousUnit = 'mm';
 function displayUnit(unit) {
@@ -132,18 +229,61 @@ $('unit').addEventListener('change', () => {
     displayUnit(unit);
 });
 function setForm(v) {
-    importedSource='';
+    importedSource='';typeEdited=false;importedParts={};categoryChoices=[];
     displayUnit('mm');
     for(const k of fields) $(k).value=v[k]??(k==='type'?'의자':k==='option'?'단일 옵션':'');
     if(!v.visualHeightMm) $('visualHeightMm').value='';
     showParts(v);
+    $('bedHeight').open=v.type==='침대'&&v.visualHeightMm>0;
     $('measurementSource').value = v.measurementSource || 'seller';
-    $('photos').value=(v.photos||[]).join('\n');
+    selectedPhoto='';
+    importedPhotos=(v.photos||[]).filter(isProductPhoto);
+    $('photos').value=(v.photos||[]).filter(src=>!isProductPhoto(src)).join('\n');
     pictures();
 }
-function pictures(){const g=$('gallery');g.replaceChildren();for(const src of $('photos').value.split(/\s+/).filter(x=>x.startsWith('https://')).slice(0,8)){const img=new Image();img.src=src;img.referrerPolicy='no-referrer';img.loading='lazy';img.alt='상품 사진';g.append(img)}}
+function photoEntries(){return [...new Set($('photos').value.trim().split(/\s+/).filter(Boolean))]}
+function allPhotos(){return [...new Set([...importedPhotos,...photoEntries()])]}
+function isProductPhoto(src){return /^https:\/\/www\.ikea\.com\/[a-z]{2}\/[a-z]{2}\/images\/products\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|avif)(?:\?f=[a-z]{1,3})?$/.test(src)}
+function productPage(value) {
+    let url;
+    try { url=new URL(value); } catch { return null; }
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.port) return null;
+    if(['ikea.com','www.ikea.com'].includes(url.hostname)&&/^\/[a-z]{2}\/[a-z]{2}\/p\/[^/]+-s?\d{8}\/?$/i.test(url.pathname)) return url;
+    if(url.hostname==='store.ohou.se'&&/^\/goods\/\d+\/?$/.test(url.pathname)) return url;
+    return null;
+}
+function linkHelp() {
+    const pages=photoEntries().filter(value=>productPage(value));
+    const source=$('source').value.trim();
+    const canMove=pages.length===1&&(!source||source===pages[0]);
+    const canImport=canMove&&/^\/kr\/ko\/p\//.test(productPage(pages[0]).pathname)&&productPage(pages[0]).protocol==='https:';
+    $('productLinkHelp').hidden=pages.length===0;
+    $('useProductLink').hidden=!canMove;
+    $('useProductLink').textContent=canImport?'상품 링크로 옮기고 정보 가져오기':'상품 링크로 옮기기';
+    $('linkHint').textContent=canMove?'상품 페이지 주소가 사진 칸에 있습니다.':'사진 주소 칸에는 이미지 주소만 남기고, 등록할 상품의 페이지 주소는 위 상품 링크 칸에 입력하세요.';
+    return {pages,canMove,canImport};
+}
+function pictures() {
+    const g=$('gallery');g.replaceChildren();linkHelp();
+    const photos=allPhotos().filter(x=>x.startsWith('https://')&&!productPage(x)).slice(0,40);
+    if(!photos.includes(selectedPhoto)) selectedPhoto='';
+    $('photoChoices').hidden=!photos.length;
+    $('galleryHint').hidden=!photos.some(isProductPhoto);
+    photos.forEach((src,index)=>{
+        const img=new Image();img.referrerPolicy='no-referrer';img.loading='lazy';img.alt='상품 사진';
+        img.src=src;
+        if(!isProductPhoto(src)){img.onerror=()=>img.remove();g.append(img);return}
+        const button=document.createElement('button'), caption=document.createElement('span');
+        button.type='button';button.dataset.photo=src;
+        button.append(img,caption);g.append(button);button.setAttribute('aria-label','상품 사진 '+(index+1));
+        button.onclick=()=>{
+            $('inputPhoto').value='';selectedPhoto=src;updateGenerationControls();
+        };
+    });
+    updateGenerationControls();
+}
 function clearPreview() {
-    hash=''; geometry=null; $('preview').hidden=true; $('approve').disabled=true;
+    hash=''; geometry=null; $('preview').hidden=$('presentation').hidden=true; $('approve').disabled=true;
 }
 function modelState(title,help) {
     if($('modelState').textContent!==title) $('modelState').textContent=title;
@@ -156,9 +296,13 @@ function readyForReview() {
     modelState('등록 수락 대기','모델을 좌우로 돌려 상품 사진의 모양·방향과 비교하세요. 확인한 모델을 수락하면 구매자에게 공개됩니다.');
 }
 function selectDraft(id,keepFile=false) {
+    $('askDeveloper').disabled=!id; $('askDeveloper').setAttribute('aria-expanded','false');
+    $('inquiryPanel').hidden=true; $('question').value=''; $('inquiryList').replaceChildren();
     draftId=id; published=false; clearPreview();
+    reviewLoaded=false; selectedColor=sourcePalette=null; publishedVersion=0;
+    $('savePresentation').hidden=$('buyerCategory').hidden=true; $('approve').hidden=false;
     generationState='idle';
-    if(!keepFile) $('inputPhoto').value='';
+    if(!keepFile) { $('inputPhoto').value='';selectedPhoto=''; }
     showSourcePhoto(null);
     $('fields').disabled=!!id;
     $('checkModel').disabled=!id;
@@ -172,12 +316,24 @@ function markPublished() {
     published=true;
     $('checkModel').disabled=$('approve').disabled=$('mesh').disabled=$('sample').disabled=true;
     updateGenerationControls();
-    modelState('구매자에게 공개됨','구매자가 같은 상품 링크에서 이 옵션을 선택할 수 있습니다.');
+    const kind=$('type').value;
+    $('approve').hidden=true; $('savePresentation').hidden=!hash;
+    $('buyerCategory').hidden=false; $('buyerCategory').href='/buyer?type='+encodeURIComponent(kind);
+    $('buyerCategory').textContent='구매자 '+kind+' 목록 보기';
+    modelState('구매자에게 공개됨','구매자 가구 목록의 '+kind+' 분류에 공개했습니다.');
 }
 function updateGenerationControls() {
     const busy=generationState==='queued'||generationState==='running'||pendingSubmission;
     const complete=published||generationState==='ready';
+    $('manualModel').hidden=!draftId||busy||complete;
+    $('sample').hidden=$('measurementSource').value!=='snapshot';
     $('generateControls').hidden=complete;
+    $('photoChoices').disabled=busy||complete;
+    for(const button of $('gallery').querySelectorAll('button')){
+        const chosen=button.dataset.photo===selectedPhoto;
+        button.setAttribute('aria-pressed',String(chosen));
+        button.lastElementChild.textContent=(chosen?'선택됨 · ':'')+button.getAttribute('aria-label');
+    }
     $('inputPhoto').disabled=$('generate').disabled=busy||complete;
     $('generate').textContent=generationState==='failed'?'모델 생성 다시 시도':'사진으로 3D 모델 생성';
     $('save').hidden=!!draftId||!!$('inputPhoto').files.length;
@@ -192,16 +348,18 @@ function showSourcePhoto(blob,sha='') {
     image.hidden=!blob;
     if(blob) image.src=sourcePhotoURL; else image.removeAttribute('src');
 }
-const photoTypes=['image/jpeg','image/png','image/webp'];
+const photoTypes=['image/jpeg','image/png','image/webp','image/avif'];
 function checkPhoto(file) {
     if(!file) throw Error('3D로 만들 가구 사진을 선택해 주세요.');
-    if(!photoTypes.includes(file.type)||!file.size||file.size>8*1024*1024)
-        throw Error('8 MB 이하 JPG, PNG 또는 WebP 사진을 선택해 주세요.');
+    const type=file.type||(/\.avif$/i.test(file.name)?'image/avif':'');
+    if(!photoTypes.includes(type)||!file.size||file.size>8*1024*1024)
+        throw Error('8 MB 이하 JPG, PNG, WebP 또는 AVIF 사진을 선택해 주세요.');
+    return type;
 }
 $('inputPhoto').addEventListener('change',()=>{
     const file=$('inputPhoto').files[0];
     if(file) {
-        try { checkPhoto(file); }
+        try { checkPhoto(file);selectedPhoto=''; }
         catch(error) { $('inputPhoto').value=''; status(error.message,true); }
     }
     updateGenerationControls();
@@ -214,33 +372,64 @@ function applyGeneration(job) {
     if(job.state==='failed') modelState('3D 모델 생성 실패',job.message);
 }
 action('example',async()=>{setForm({source:'https://www.ikea.com/kr/ko/p/linnmon-adils-table-white-s09246408/'});status('상품 정보 가져오기를 눌러 주세요.')});
-action('inspect',async()=>{
+async function inspectProduct() {
     const source=$('source').value.trim();
+    if(!source||!$('source').validity.valid) invalidField('source','상품 링크 칸에 판매 페이지 주소를 입력해 주세요.');
+    if(!$('token').value.trim()) invalidField('token','판매자 키를 붙여넣고 상품 정보를 다시 가져오세요.');
     status('상품을 확인하고 있습니다…');
     $('fields').disabled=true;
     try {
         const p=await api('inspect','POST',{url:source});
-        setForm({...p,measurementSource:p.dataSource==='판매 페이지'?'page':'snapshot'});
-        importedSource=$('source').value;
-        status(p.dataSource+'에서 읽었습니다. 옵션과 치수를 확인해 주세요.');
+        if(!$('name').value.trim()) $('name').value=p.name||'';
+        if(!$('option').value.trim()||$('option').value==='단일 옵션') $('option').value=p.option||'단일 옵션';
+        const hasPart=[...$('partFields').querySelectorAll('input')].some(field=>field.value!=='');
+        categoryChoices=p.categoryChoices||[];
+        importedParts=Object.fromEntries(Object.values(parts).flat().map(([key])=>[key,p[key]]).filter(([,value])=>value>0));
+        if(!typeEdited&&!hasPart) { $('type').value=categoryChoices.length?'':p.type||''; showParts(); }
+        const hasMeasurements=dimensionFields.some(key=>$(key).value!=='');
+        const divisor=$('unit').value==='cm'?10:1;
+        for(const key of dimensionFields.concat((parts[$('type').value]||[]).map(([key])=>key))) {
+            if(!$(key).value&&Number(p[key])>0) $(key).value=Number(p[key])/divisor;
+        }
+        if(!hasMeasurements&&$('measurementSource').value==='seller') $('measurementSource').value=p.dataSource==='판매 페이지'?'page':'snapshot';
+        importedPhotos=p.photos||[];
+        if(!$('inputPhoto').files.length&&!importedPhotos.includes(selectedPhoto)) selectedPhoto=importedPhotos.find(isProductPhoto)||'';
+        pictures();importedSource=source;
+        status(p.dataSource+'에서 읽었습니다. '+($('type').value?'옵션과 치수를 확인해 주세요.':'구매자 목록에 표시할 종류를 선택해 주세요.'));
     } finally { $('fields').disabled=!!draftId; }
+}
+action('inspect',inspectProduct);
+action('useProductLink',async()=>{
+    const {pages,canMove,canImport}=linkHelp();
+    if(!canMove) return;
+    $('source').value=pages[0];
+    $('photos').value=photoEntries().filter(value=>value!==pages[0]).join('\n');
+    pictures();
+    if(canImport) await inspectProduct();
+    else { $('name').focus();status('상품 링크를 옮겼습니다. 상품명과 실측 치수를 입력해 주세요.'); }
 });
 $('source').addEventListener('change',()=>{
     const source=$('source').value.trim();
     if(importedSource&&source!==importedSource) setForm({source});
+    else linkHelp();
 });
+$('source').addEventListener('input',linkHelp);
+$('photos').addEventListener('input',linkHelp);
 $('photos').addEventListener('change',pictures);
 async function saveDraft(upload=false) {
     const p=Object.fromEntries(fields.map(k=>[k,$(k).value.trim()]));
-    if(!p.source||!$('source').validity.valid) throw Error('구매자가 이 상품을 찾을 수 있는 상품 페이지 주소를 입력하세요.');
-    if(!p.name || !p.option) throw Error('상품명과 옵션을 입력하세요. 옵션이 하나면 단일 옵션으로 입력하세요.');
-    if(!parts[p.type]) throw Error('가구 종류를 선택해 주세요.');
+    const {pages,canMove}=linkHelp();
+    if(pages.length) invalidField(canMove?'useProductLink':'photos',$('linkHint').textContent);
+    if(!p.source||!$('source').validity.valid) invalidField('source','상품 링크 칸에 판매 페이지 주소를 입력해 주세요.');
+    if(!p.name) invalidField('name','상품명을 입력해 주세요.');
+    if(!p.option) invalidField('option','등록할 옵션을 입력해 주세요. 옵션이 하나면 단일 옵션으로 입력하세요.');
+    if(!parts[p.type]) invalidField('type','가구 종류를 선택해 주세요.');
     p.measurementSource=$('measurementSource').value;
     const scale=$('unit').value==='cm'?10:1;
     for (const key of dimensionFields) {
         if (key==='visualHeightMm' && p[key]==='') { p[key]=0; continue; }
         const mm=Math.round(Number(p[key])*scale);
-        if (!Number.isSafeInteger(mm) || mm<1 || mm>100000) throw Error('치수와 입력 단위를 확인하세요.');
+        if (!Number.isSafeInteger(mm) || mm<1 || mm>100000) invalidField(key,({widthMm:'폭',depthMm:'깊이',heightMm:'높이',visualHeightMm:'모델 표시 높이'})[key]+' 치수와 입력 단위를 확인해 주세요.');
         p[key]=mm;
     }
     for(const [key,title,,limit] of parts[p.type]) {
@@ -252,7 +441,7 @@ async function saveDraft(upload=false) {
             throw Error(title+' 치수와 입력 단위를 확인하세요. 가구 전체 치수 안에서 입력해 주세요.');
         p[key]=mm;
     }
-    p.photos=$('photos').value.split(/\s+/).filter(Boolean);
+    p.photos=allPhotos();
     if (upload) p.photoInput='upload';
     else if (!p.photos.length) throw Error('사진 주소를 입력하거나 파일을 선택해 3D 모델을 생성해 주세요.');
     const d=await api('drafts','POST',p);
@@ -264,17 +453,18 @@ action('save',async()=>{
 });
 action('generate',async()=>{
     let file=$('inputPhoto').files[0];
-    if(!file&&generationState==='failed') {
+    const remotePhoto=selectedPhoto;
+    if(!remotePhoto&&!file&&generationState==='failed') {
         const source=await api('drafts/'+draftId+'/generation/photo');
         file=new Blob([source.bytes],{type:source.type});
     }
-    checkPhoto(file);
+    const photoMime=remotePhoto?'application/json':checkPhoto(file);
     pendingSubmission=true;
     updateGenerationControls();
     try {
         if(!draftId) await saveDraft(true);
-        const job=await api('drafts/'+draftId+'/generation','POST',file,file.type);
-        clearPreview(); showSourcePhoto(file,job.photoSha256); applyGeneration(job);
+        const job=await api('drafts/'+draftId+'/generation','POST',remotePhoto?{photoUrl:remotePhoto}:file,photoMime);
+        clearPreview(); showSourcePhoto(remotePhoto?null:file,job.photoSha256); applyGeneration(job);
         status(''); $('modelState').scrollIntoView({block:'center'});
         await refreshModel();
     } finally {
@@ -301,7 +491,7 @@ async function review(sha,version=interaction) {
     const n=v.getUint32(4,true),f=v.getUint32(8,true);
     if(bytes.byteLength!==12+12*n+12*f) throw Error('메시 크기 오류');
     geometry={pos:new Float32Array(bytes,12,n*3),idx:new Uint32Array(bytes,12+n*12,f*3)};
-    $('preview').hidden=false;
+    $('preview').hidden=$('presentation').hidden=false;
     draw();
     hash=sha; $('approve').disabled=false;
     readyForReview();
@@ -312,9 +502,10 @@ async function refreshModel(manual=false) {
     const path='drafts/'+id;
     const [current,job]=await Promise.all([api(path),api(path+'/generation')]);
     if(id!==draftId||version!==interaction) return;
-    if(current.state==='approved') {
-        if(hash!==current.visualMeshSha256) clearPreview();
-        markPublished(); return;
+    if(!reviewLoaded||current.state==='approved') loadPresentation(current);
+    else if(current.visualMeshSha256!==hash) {
+        sourcePalette=current.sourceAppearance||null;
+        if(!selectedColor) showSwatch(sourcePalette?.palette[0]||'#8c9187');
     }
     applyGeneration(job);
     if(job.state==='idle'&&sourcePhotoURL) showSourcePhoto(null);
@@ -335,6 +526,10 @@ async function refreshModel(manual=false) {
     if(!digest) { clearPreview(); waitingForModel(); }
     else if(digest!==hash) await review(digest,version);
     else readyForReview();
+    if(id!==draftId||version!==interaction) return;
+    if(current.state==='approved') {
+        $('type').value=current.type; markPublished(); return;
+    }
     if(manual) status(current.visualMeshSha256 ? '현재 모델을 확인했습니다.' : '아직 첨부된 모델이 없습니다.');
 }
 action('checkModel',()=>refreshModel(true));
@@ -352,8 +547,10 @@ function draw(){if(!geometry)return;const c=$('preview'),ctx=c.getContext('2d'),
  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<p.length;i++){let k=i%3;lo[k]=Math.min(lo[k],p[i]);hi[k]=Math.max(hi[k],p[i])}
  let scale=250/Math.max(...hi.map((v,k)=>v-lo[k])),sin=Math.sin(yaw),cos=Math.cos(yaw),q=[];
  for(let i=0;i<p.length;i+=3){let x=p[i]-(hi[0]+lo[0])/2,y=p[i+1]-(hi[1]+lo[1])/2,z=p[i+2]-(hi[2]+lo[2])/2,d=z*cos+x*sin;q.push([260+(x*cos-z*sin)*scale,170+(-y*.94+d*.34)*scale,d*.94+y*.34])}
- let tri=[];for(let i=0;i<faces.length;i+=3){let a=q[faces[i]],b=q[faces[i+1]],d=q[faces[i+2]];tri.push([a,b,d,a[2]+b[2]+d[2]])}
- tri.sort((a,b)=>a[3]-b[3]);ctx.clearRect(0,0,c.width,c.height);for(const [a,b,d] of tri){let ux=b[0]-a[0],uy=b[1]-a[1],uz=(b[2]-a[2])*scale,vx=d[0]-a[0],vy=d[1]-a[1],vz=(d[2]-a[2])*scale,nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx, shade=Math.round(55+100*Math.abs((nx*.3-ny*.6+nz*.7)/(Math.hypot(nx,ny,nz)||1)));ctx.fillStyle='rgb('+shade+','+(shade+30)+','+(shade+19)+')';ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(d[0],d[1]);ctx.fill()}}
+ const colors=(selectedColor?[selectedColor]:sourcePalette?.palette||['#8c9187']).map(rgb);
+ const slots=(!selectedColor&&sourcePalette?.faceMaterials)?atob(sourcePalette.faceMaterials):'';
+ let tri=[];for(let i=0;i<faces.length;i+=3){let a=q[faces[i]],b=q[faces[i+1]],d=q[faces[i+2]];tri.push([a,b,d,a[2]+b[2]+d[2],slots?slots.charCodeAt(i/3):0])}
+ tri.sort((a,b)=>a[3]-b[3]);ctx.clearRect(0,0,c.width,c.height);for(const [a,b,d,,slot] of tri){let ux=b[0]-a[0],uy=b[1]-a[1],uz=(b[2]-a[2])*scale,vx=d[0]-a[0],vy=d[1]-a[1],vz=(d[2]-a[2])*scale,nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx, shade=.48+.52*Math.abs((nx*.3-ny*.6+nz*.7)/(Math.hypot(nx,ny,nz)||1));ctx.fillStyle='rgb('+colors[slot].map(v=>Math.round(v*shade)).join(',')+')';ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(d[0],d[1]);ctx.fill()}}
 let last=null;$('preview').onpointerdown=e=>{last=e.clientX;e.target.setPointerCapture(e.pointerId)};$('preview').onpointermove=e=>{if(last===null)return;yaw+=(e.clientX-last)/100;last=e.clientX;draw()};$('preview').onpointerup=$('preview').onpointercancel=()=>last=null;
 action('sample',async()=>{await api('demo-mesh/'+draftId,'POST',{});await refreshModel()});
 $('mesh').onchange=()=>run(async()=>{const file=$('mesh').files[0];if(file){await api('drafts/'+draftId+'/mesh','PUT',file);await refreshModel()}});
@@ -361,7 +558,8 @@ action('approve',async()=>{
     if(!hash||published) return;
     const checkedHash=hash;
     try {
-        await api('drafts/'+draftId+'/approve','POST',{visualMeshSha256:checkedHash});
+        const response=await saveReviewedPresentation('approve');
+        publishedVersion=response.version;
     } catch(error) {
         if(error.status===409) {
             await refreshModel();
@@ -372,17 +570,37 @@ action('approve',async()=>{
         }
         throw error;
     }
+    applyReviewCategory();
     markPublished();
-    status('공개했습니다. 구매자는 같은 상품 링크로 모델을 배치할 수 있습니다.');
+    status('구매자 '+$('type').value+' 목록에 공개했습니다.');
 });
-action('refresh',async()=>{
+async function saveReviewedPresentation(action) {
+    const body=presentationBody();
+    if(action==='presentation') body.version=publishedVersion;
+    $('presentation').disabled=true;
+    try { return await api('drafts/'+draftId+'/'+action,'POST',body); }
+    finally { $('presentation').disabled=false; }
+}
+function applyReviewCategory() {
+    if($('type').value!==$('reviewType').value) {
+        $('type').value=$('reviewType').value; showParts();
+    }
+}
+action('savePresentation',async()=>{
+    if(!published||!hash) return;
+    const response=await saveReviewedPresentation('presentation');
+    publishedVersion=response.version; applyReviewCategory(); markPublished();
+    status('구매자 목록과 AR 모델에 변경을 반영했습니다.');
+});
+async function refreshHistory(){
+    if(!$('token').value.trim()) invalidField('token','등록 내역을 열려면 판매자 키를 입력해 주세요.');
     const [a,b]=await Promise.all([api('drafts'),api('requests')]);
     $('drafts').replaceChildren(); $('requests').replaceChildren();
     for(const d of a.drafts) {
         const li=document.createElement('li');
-        const state=d.state==='approved'?'공개됨':d.visualMeshSha256?'등록 수락 대기':'모델 제작 대기';
-        li.textContent=d.name+' · '+d.option+' · '+state+' ';
-        if(d.state==='draft') {
+        const state=d.state==='approved'?(d.isCurrent===false?'이전 공개 버전':'공개됨'):d.visualMeshSha256?'등록 수락 대기':'모델 제작 대기';
+        li.textContent=d.name+' · '+d.type+' · '+d.option+' · '+state+' ';
+        if(d.state==='draft'||(d.state==='approved'&&d.isCurrent!==false)) {
             const button=document.createElement('button'); button.textContent='열기';
             button.onclick=()=>run(async()=>{
                 selectDraft(d.id); setForm(d); await refreshModel();
@@ -396,6 +614,39 @@ action('refresh',async()=>{
     for(const r of b.requests) {
         const li=document.createElement('li'); li.textContent=r.count+'건 · '+r.source; $('requests').append(li);
     }
+    if(!a.drafts.length) $('drafts').textContent='저장한 상품이 없습니다.';
+    if(!b.requests.length) $('requests').textContent='구매자가 등록을 요청한 상품이 없습니다.';
     status('목록을 갱신했습니다.');
+}
+action('refresh',refreshHistory);
+$('openHistory').addEventListener('click',()=>{ $('registrationHistory').open=true; });
+$('registrationHistory').addEventListener('toggle',()=>{
+    if($('registrationHistory').open) run(refreshHistory);
 });
+async function loadInquiries(){
+    const id=draftId;
+    const data=await api('drafts/'+id+'/inquiries');
+    if(id!==draftId) return;
+    const list=$('inquiryList'); list.replaceChildren();
+    if(!data.inquiries.length) list.textContent='아직 문의가 없습니다.';
+    for(const item of data.inquiries){
+        const li=document.createElement('li'), answer=document.createElement('p');
+        li.textContent=item.question; answer.textContent=item.reply?'개발자 답변 · '+item.reply:'답변 대기 중';
+        li.append(answer);list.append(li);
+    }
+}
+action('askDeveloper',async()=>{
+    const panel=$('inquiryPanel'); panel.hidden=!panel.hidden;
+    $('askDeveloper').setAttribute('aria-expanded',String(!panel.hidden));
+    if(!panel.hidden){await loadInquiries();$('question').focus();}
+});
+action('refreshInquiries',loadInquiries);
+action('sendInquiry',async()=>{
+    const question=$('question').value.trim();
+    if(!question) invalidField('question','문의 내용을 입력해 주세요.');
+    await api('drafts/'+draftId+'/inquiries','POST',{question});
+    $('question').value=''; status('개발자에게 문의를 보냈습니다.');
+    await loadInquiries();
+});
+updateGenerationControls();
 </script></html>

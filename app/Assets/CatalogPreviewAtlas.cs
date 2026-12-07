@@ -20,7 +20,7 @@ internal sealed class CatalogPreviewAtlas : IDisposable
     readonly Dictionary<string, int> slots = new Dictionary<string, int>();
     readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
     readonly Dictionary<(string, int, int, int), int> geometrySlots = new();
-    readonly Dictionary<(string, int, int, int), Sprite> registered = new();
+    readonly Dictionary<(string, int, int, int, string), Sprite> registered = new();
     Material previewMaterial;
     bool loaded;
 
@@ -58,10 +58,11 @@ internal sealed class CatalogPreviewAtlas : IDisposable
         int depth = product.depthMm > 0 ? product.depthMm : Mathf.RoundToInt(item.d * 1000);
         int height = product.PlacementHeightMm > 0 ? product.PlacementHeightMm : Mathf.RoundToInt(item.h * 1000);
         if (width <= 0 || depth <= 0 || height <= 0 || !RegistryMeshCache.ValidHash(product.visualMeshSha256)) return null;
-        var key = (product.visualMeshSha256, width, depth, height);
+        var key = (product.visualMeshSha256, width, depth, height, product.modelColor);
         if (registered.TryGetValue(key, out var cached)) return cached;
         if (!loaded) Load();
-        if (texture != null && geometrySlots.TryGetValue(key, out int slot)) return AtlasSprite(slot);
+        bool uniform = product.TryGetModelColor(out var swatch);
+        if (!uniform && texture != null && geometrySlots.TryGetValue((product.visualMeshSha256, width, depth, height), out int slot)) return AtlasSprite(slot);
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null ||
             !FurnitureVisualMeshes.TryLoad(product, out var mesh, out _)) return null;
         if (!previewMaterial) {
@@ -71,7 +72,7 @@ internal sealed class CatalogPreviewAtlas : IDisposable
         }
         try {
             var appearance = FurnitureAppearance.ForMesh(product.visualMeshSha256);
-            var sprite = RenderRegistered(mesh, new Vector3(width, height, depth), product.id, appearance);
+            var sprite = RenderRegistered(mesh, new Vector3(width, height, depth), product.id, appearance, uniform ? swatch : (Color?)null);
             registered.Add(key, sprite);
             return sprite;
         } catch (Exception e) when (e is UnityException || e is InvalidOperationException || e is ArgumentException) {
@@ -83,7 +84,7 @@ internal sealed class CatalogPreviewAtlas : IDisposable
         }
     }
 
-    Sprite RenderRegistered(Mesh mesh, Vector3 dimensions, string name, FurnitureAppearance appearance)
+    Sprite RenderRegistered(Mesh mesh, Vector3 dimensions, string name, FurnitureAppearance appearance, Color? modelColor)
     {
         const int side = 128;
         dimensions /= Mathf.Max(dimensions.x, Mathf.Max(dimensions.y, dimensions.z));
@@ -111,8 +112,8 @@ internal sealed class CatalogPreviewAtlas : IDisposable
             var properties = new MaterialPropertyBlock();
             for (int part = 0; part < mesh.subMeshCount; part++) {
                 bool sourced = appearance != null && appearance.Colors.Length == mesh.subMeshCount;
-                Color swatch = sourced ? (Color)appearance.Colors[part] : new Color(.55f, .57f, .53f);
-                properties.SetVector("_PreviewSwatch", new Vector4(swatch.r, swatch.g, swatch.b, sourced ? 1f : 0f));
+                Color swatch = modelColor ?? (sourced ? (Color)appearance.Colors[part] : new Color(.55f, .57f, .53f));
+                properties.SetVector("_PreviewSwatch", new Vector4(swatch.r, swatch.g, swatch.b, sourced || modelColor.HasValue ? 1f : 0f));
                 commands.DrawMesh(mesh, Matrix4x4.identity, previewMaterial, part, 0, properties);
             }
             Graphics.ExecuteCommandBuffer(commands);

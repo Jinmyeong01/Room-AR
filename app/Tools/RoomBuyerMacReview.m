@@ -96,7 +96,9 @@ static RoomBuyerReviewSheet *activeReview;
     picker.canChooseDirectories = NO;
     picker.canChooseFiles = YES;
     picker.allowsMultipleSelection = NO;
-    picker.allowedContentTypes = @[UTTypeJPEG, UTTypePNG, UTTypeWebP];
+    NSArray<UTType *> *photoTypes = @[UTTypeJPEG, UTTypePNG, UTTypeWebP];
+    UTType *avif = [UTType typeWithFilenameExtension:@"avif" conformingToType:UTTypeImage];
+    picker.allowedContentTypes = avif ? [photoTypes arrayByAddingObject:avif] : photoTypes;
     [picker beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
         self.picker = nil;
         completion(result == NSModalResponseOK ? picker.URLs : nil);

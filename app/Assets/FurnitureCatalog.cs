@@ -7,13 +7,18 @@ using UnityEngine.UIElements;
 [Serializable] public class CatalogItem {
     public string id, name, type, group, componentNote, source, image;
     public string visualMesh, visualMeshSha256, visualMeshVersion, geometryNote, sizeNote;
-    public string option, meshUrl, modelCredit;
+    public string option, meshUrl, modelCredit, modelColor;
+    public bool TryGetModelColor(out Color swatch)
+    {
+        swatch = default;
+        return modelColor?.Length == 7 && modelColor[0] == '#' && ColorUtility.TryParseHtmlString(modelColor, out swatch);
+    }
     public int visualHeightMm;
     public int widthMm, depthMm, heightMm, seatMm, seatWidthMm, seatDepthMm, topMm, legMm, drawerWidthMm, drawerDepthMm, drawerHeightMm;
     public bool HasVisualMesh => !string.IsNullOrEmpty(visualMesh);
     public int PlacementHeightMm => visualHeightMm > 0 ? visualHeightMm : heightMm;
     public FurnitureData Place() => new FurnitureData {
-        catalogId=id, registeredMeshSha256=visualMesh == "registry" ? visualMeshSha256 : null,
+        catalogId=id, modelColor=modelColor, registeredMeshSha256=visualMesh == "registry" ? visualMeshSha256 : null,
         registeredWidthMm=visualMesh == "registry" ? widthMm : 0,
         registeredDepthMm=visualMesh == "registry" ? depthMm : 0,
         registeredHeightMm=visualMesh == "registry" ? PlacementHeightMm : 0,
@@ -51,7 +56,7 @@ public partial class RoomPrototype {
     internal static CatalogItem PlacedProduct(FurnitureData f)
     {
         if (string.IsNullOrEmpty(f.registeredMeshSha256)) return Product(f.catalogId);
-        return new CatalogItem { id = f.catalogId, name = f.name, type = f.type,
+        return new CatalogItem { id = f.catalogId, name = f.name, type = f.type, modelColor = f.modelColor,
             widthMm = f.registeredWidthMm, depthMm = f.registeredDepthMm, heightMm = f.registeredHeightMm,
             visualMesh = "registry", visualMeshSha256 = f.registeredMeshSha256 };
     }
@@ -132,6 +137,18 @@ public partial class RoomPrototype {
         grid.RegisterCallback<NavigationSubmitEvent>(_ => swipeReleasedFrame = -1, TrickleDown.TrickleDown);
         return () => swipeReleasedFrame != Time.frameCount;
     }
+    void SetCatalogPicture(VisualElement picture, Sprite sprite, bool hasMesh)
+    {
+        picture.Clear();
+        if (sprite == null) {
+            Label(picture, hasMesh ? "3D 모델" : "제원 기반 형상", "product-placeholder");
+            return;
+        }
+        var image = new Image { sprite = sprite, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+        image.AddToClassList("product-render");
+        picture.Add(image);
+    }
+
     void CatalogUI(VisualElement controls) {
         var categories = Box(controls, "catalog-categories");
         foreach (var kind in new[] { "의자", "책상", "침대", "옷장" }) {
@@ -161,32 +178,35 @@ public partial class RoomPrototype {
             count.text = visible + "개  ·  폭 × 깊이 × 높이 (cm)";
             empty.style.display = visible == 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
-        foreach (var product in Products) {
-            if (product.type != catalogType || (visualOnly && !product.HasVisualMesh)) continue;
+        VisualElement AddCard(CatalogItem product, Action choose) {
             var tile = Box(grid, "product-tile");
             tile.userData = product;
-            var button = Action(tile, "", () => {
-                if (cardTapped()) AddPlacedFurniture(product.Place(), true);
-            }, "product-choice");
+            var button = Action(tile, "", () => { if (cardTapped()) choose(); }, "product-choice");
             button.name = "choose-" + product.id;
             button.tooltip = product.name;
             var picture = Box(button, "product-picture");
-            var sprite = catalogPreviews.Find(product);
-            if (sprite != null) {
-                var image = new Image { sprite = sprite, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
-                image.AddToClassList("product-render");
-                picture.Add(image);
+            picture.name = "picture";
+            if (product.visualMesh == "registry") {
+                Label(picture, "판매자 등록 모델", "product-placeholder");
             } else {
-                Label(picture, product.HasVisualMesh ? "미리보기 준비 중" : "제원 기반 형상", "product-placeholder");
+                SetCatalogPicture(picture, catalogPreviews.Find(product), product.HasVisualMesh);
             }
             Label(button, product.name, "row-title");
             string size = $"{product.widthMm / 10f:0.#} × {product.depthMm / 10f:0.#} × {product.PlacementHeightMm / 10f:0.#}";
             Label(button, size, "meta");
-            if (product.PlacementHeightMm != product.heightMm)
+            if (product.visualMesh == "registry")
+                Label(button, string.IsNullOrEmpty(product.option) ? "판매자 등록" : product.option + " · 판매자 등록", "product-note");
+            else if (product.PlacementHeightMm != product.heightMm)
                 Label(button, "표시 높이 추정", "product-note");
             else if (!string.IsNullOrEmpty(product.modelCredit))
                 Label(button, "공개 디자인 · 설계 치수", "product-note");
+            return tile;
         }
+        foreach (var product in Products) {
+            if (product.type == catalogType && (!visualOnly || product.HasVisualMesh))
+                AddCard(product, () => AddPlacedFurniture(product.Place(), true));
+        }
+        if (UseSellerRegistry) BindPublishedCatalog(grid, controls, catalogType, AddCard, Filter);
         Filter();
         search.RegisterValueChangedCallback(change => {
             catalogQuery = change.newValue ?? "";

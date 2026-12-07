@@ -135,6 +135,8 @@ public partial class RoomPrototype
         public string faceMaterials;
         public static PhoneColors ForProduct(CatalogItem product)
         {
+            if (product != null && product.TryGetModelColor(out _))
+                return new PhoneColors { palette = new[] { product.modelColor }, faceMaterials = "" };
             var entry = product == null ? null : FurnitureAppearance.ForMesh(product.visualMeshSha256);
             return new PhoneColors {
                 palette = entry == null ? new[] { "#8c9187" } : Array.ConvertAll(entry.Colors, color => "#" + ColorUtility.ToHtmlStringRGB(color)),
@@ -254,7 +256,7 @@ public partial class RoomPrototype
                 return checked((byte)slot);
             });
             int faces = triangles.Count / 3 - first;
-            var materialIds = appearance?.FaceMaterials;
+            var materialIds = product != null && product.TryGetModelColor(out _) ? null : appearance?.FaceMaterials;
             if (materialIds != null && materialIds.Length != faces)
                 throw new InvalidDataException(item.name + "의 부위별 색 정보와 메시가 다릅니다.");
             for (int face = 0; face < faces; face++) faceSlots.Add(remap[materialIds == null ? 0 : materialIds[face]]);

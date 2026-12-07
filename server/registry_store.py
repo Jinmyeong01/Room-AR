@@ -102,12 +102,15 @@ PART_DIMENSIONS = {
 }
 
 
+CATEGORIES = ("의자", "책상", "침대", "옷장")
+
+
 def product_fields(data):
     key, source = product_link(data.get("source"))
     fields = {"source": source, "name": string(data.get("name"), "product name"),
               "type": string(data.get("type"), "category"),
               "option": string(data.get("option", ""), "option", required=False)}
-    if fields["type"] not in ("의자", "책상", "침대", "옷장"):
+    if fields["type"] not in CATEGORIES:
         raise ValueError("Unsupported category")
     if "measurementSource" in data:
         source_kind = data["measurementSource"]
@@ -167,6 +170,9 @@ CREATE TABLE IF NOT EXISTS trellis_receipts(
  draft TEXT PRIMARY KEY REFERENCES trellis_jobs(draft) ON DELETE CASCADE, report TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests(
  link TEXT NOT NULL, source TEXT NOT NULL, requester TEXT NOT NULL, PRIMARY KEY(link,requester));
+CREATE TABLE IF NOT EXISTS seller_inquiries(
+ id TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), question TEXT NOT NULL,
+ reply TEXT, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 """
 
 
@@ -184,7 +190,7 @@ class Registry:
             rows = db.execute("""SELECT d.*, q.appearance_key FROM products p JOIN drafts d ON d.id=p.current_draft
                                  LEFT JOIN quicklooks q ON q.draft=d.id""").fetchall()
             for item in rows:
-                if item["appearance_key"] != self._appearance_key(item["mesh"]):
+                if item["appearance_key"] != self._appearance_key(item["mesh"], json.loads(item["metadata"]).get("modelColor")):
                     self._export_ar(db, item)
 
     @contextlib.contextmanager
@@ -231,15 +237,23 @@ class Registry:
     def _describe(row):
         return {**json.loads(row["metadata"]), "id": row["id"], "productId": row["product"],
                 "state": "approved" if row["published_version"] is not None else "draft",
-                "visualMeshSha256": row["mesh"] or ""}
+                "publishedVersion": row["published_version"], "visualMeshSha256": row["mesh"] or ""}
 
     def draft_info(self, draft_id):
         with self.connection() as db:
-            return self._describe(self._draft_row(db, draft_id))
+            row = self._draft_row(db, draft_id)
+            result = self._describe(row)
+            source = catalog().get(row["mesh"])
+            if source:
+                result["sourceAppearance"] = {"palette": source["palette"], "faceMaterials": source.get("faceMaterials", "")}
+            return result
 
     def drafts(self):
         with self.connection() as db:
-            return {"drafts": [self._describe(row) for row in db.execute("SELECT * FROM drafts WHERE id NOT IN (SELECT draft FROM buyer_models) ORDER BY rowid DESC")]}
+            rows = db.execute("""SELECT d.*,p.current_draft=d.id AS is_current FROM drafts d
+                                 JOIN products p ON p.id=d.product
+                                 WHERE d.id NOT IN (SELECT draft FROM buyer_models) ORDER BY d.rowid DESC""")
+            return {"drafts": [dict(self._describe(row), isCurrent=bool(row["is_current"])) for row in rows]}
 
     def ensure_seller_draft(self, draft_id):
         with self.connection() as db:
@@ -292,8 +306,8 @@ class Registry:
             return row["bytes"]
 
     @staticmethod
-    def _appearance_key(digest):
-        spec = catalog().get(digest, {})
+    def _appearance_key(digest, color=None):
+        spec = {"palette": [color]} if color else catalog().get(digest, {})
         payload = json.dumps([2, spec.get("palette"), spec.get("faceMaterials")], separators=(",", ":"))
         return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -301,9 +315,11 @@ class Registry:
     def _export_ar(db, draft):
         fields = json.loads(draft["metadata"])
         raw = db.execute("SELECT bytes FROM meshes WHERE hash=?", (draft["mesh"],)).fetchone()["bytes"]
-        archive = package_mesh(raw, fields["widthMm"], fields["depthMm"], fields["visualHeightMm"] or fields["heightMm"])
+        color = fields.get("modelColor")
+        archive = package_mesh(raw, fields["widthMm"], fields["depthMm"], fields["visualHeightMm"] or fields["heightMm"],
+                               colors={"palette": [color]} if color else None)
         db.execute("INSERT OR REPLACE INTO quicklooks(draft,bytes,appearance_key) VALUES(?,?,?)",
-                   (draft["id"], archive, Registry._appearance_key(draft["mesh"])))
+                   (draft["id"], archive, Registry._appearance_key(draft["mesh"], color)))
 
     def quicklook(self, product_id, version=None):
         with self.connection() as db:
@@ -315,7 +331,47 @@ class Registry:
             raise Conflict("The product version changed. Look up this product again.")
         return row["bytes"]
 
-    def approve(self, draft_id, expected_hash=None):
+    @staticmethod
+    def _review_metadata(fields, options):
+        fields = dict(fields)
+        kind = options.get("type", fields["type"])
+        if kind not in CATEGORIES:
+            raise ValueError("구매자에게 표시할 가구 분류를 선택해 주세요.")
+        fields["type"] = kind
+        for name, (categories, _) in PART_DIMENSIONS.items():
+            if kind not in categories:
+                fields.pop(name, None)
+        if "modelColor" in options:
+            color = options["modelColor"]
+            if color is None:
+                fields.pop("modelColor", None)
+            elif isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                fields["modelColor"] = color.lower()
+            else:
+                raise ValueError("대표 색상을 RGB 여섯 자리로 선택해 주세요.")
+        return fields
+
+    def update_presentation(self, draft_id, digest, version, options):
+        with self.writing() as db:
+            row = self._draft_row(db, draft_id)
+            product = db.execute("SELECT current_draft,version FROM products WHERE id=?", (row["product"],)).fetchone()
+            if product["current_draft"] != draft_id or row["mesh"] != digest or type(version) is not int:
+                raise Conflict("현재 공개된 모델을 열고 다시 확인해 주세요.")
+            before = json.loads(row["metadata"])
+            fields = self._review_metadata(before, options)
+            if fields == before:
+                return {"version": product["version"]}
+            if version != product["version"]:
+                raise Conflict("다른 변경이 먼저 저장됐습니다. 상품을 다시 열어 확인해 주세요.")
+            next_version = version + 1
+            db.execute("UPDATE drafts SET metadata=?,published_version=? WHERE id=?",
+                       (json.dumps(fields, ensure_ascii=False), next_version, draft_id))
+            db.execute("UPDATE products SET version=? WHERE id=?", (next_version, row["product"]))
+            if fields.get("modelColor") != before.get("modelColor"):
+                self._export_ar(db, self._draft_row(db, draft_id))
+            return {"version": next_version}
+
+    def approve(self, draft_id, expected_hash=None, options=None):
         with self.writing() as db:
             row = self._draft_row(db, draft_id)
             if db.execute("SELECT 1 FROM buyer_models WHERE draft=?", (draft_id,)).fetchone():
@@ -328,7 +384,14 @@ class Registry:
             if expected_hash is not None and row["mesh"] != expected_hash:
                 raise Conflict("The model changed. Review the new version before approving.")
             version = row["published_version"]
+            old = json.loads(row["metadata"])
+            fields = self._review_metadata(old, options or {})
+            if version is not None and fields != old:
+                raise Conflict("이미 공개된 상품입니다. 상품을 다시 열어 수정해 주세요.")
             if version is None:
+                if fields != old:
+                    db.execute("UPDATE drafts SET metadata=? WHERE id=?", (json.dumps(fields, ensure_ascii=False), draft_id))
+                    row = self._draft_row(db, draft_id)
                 version = row["base_version"] + 1
                 cursor = db.execute("UPDATE products SET current_draft=?,version=? WHERE id=? AND version=?",
                                     (draft_id, version, row["product"], row["base_version"]))
@@ -344,13 +407,27 @@ class Registry:
         with self.connection() as db:
             rows = db.execute("""SELECT d.* FROM products p JOIN drafts d ON p.current_draft=d.id
                                  WHERE p.link=? ORDER BY p.option_key""", (key,)).fetchall()
-        products = []
-        for row in rows:
-            fields = json.loads(row["metadata"])
-            fields.pop("photos")
-            products.append({**fields, "id": row["product"], "visualMeshVersion": str(row["published_version"]),
-                             "visualMeshSha256": row["mesh"], "meshUrl": "/api/meshes/" + row["mesh"]})
+        products = [self._public_product(row) for row in rows]
         return {"status": "registered" if products else "unregistered", "products": products}
+
+    @staticmethod
+    def _public_product(row):
+        fields = json.loads(row["metadata"])
+        fields.pop("photos")
+        return {**fields, "id": row["product"], "visualMeshVersion": str(row["published_version"]),
+                "visualMeshSha256": row["mesh"], "meshUrl": "/api/meshes/" + row["mesh"]}
+
+    def catalog_page(self, category, after=""):
+        if category not in CATEGORIES:
+            raise ValueError("가구 종류를 선택해 주세요.")
+        if after and not re.fullmatch(r"reg-[a-f0-9]{32}", after):
+            raise ValueError("Invalid catalog cursor")
+        with self.connection() as db:
+            rows = db.execute("""SELECT d.* FROM products p JOIN drafts d ON d.id=p.current_draft
+                                 WHERE p.id>? AND json_extract(d.metadata,'$.type')=?
+                                 ORDER BY p.id LIMIT 51""", (after, category)).fetchall()
+        return {"products": [self._public_product(row) for row in rows[:50]],
+                "nextCursor": rows[49]["product"] if len(rows) > 50 else ""}
 
     def mesh(self, digest):
         with self.connection() as db:

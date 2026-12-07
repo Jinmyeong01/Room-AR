@@ -63,6 +63,33 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             self.store.put_mesh(draft, model(2))
 
+    def test_review_color_and_category_follow_published_version_and_ar_material(self):
+        draft = self.create(type="침대", underBedClearanceMm=100)
+        sha = self.store.put_mesh(draft, model())["visualMeshSha256"]
+        with self.assertRaises(ValueError):
+            self.store.approve(draft, sha, {"modelColor": "red"})
+        initial = self.store.approve(draft, sha, {"modelColor": "#FF0000", "type": "의자"})
+        info = self.store.resolve(LINK)["products"][0]
+        self.assertEqual((info["type"], info["modelColor"]), ("의자", "#ff0000"))
+        self.assertNotIn("underBedClearanceMm", info)
+        product = initial["id"]
+        self.assertIn(b"inputs:diffuseColor = (1, 0, 0)", self.store.quicklook(product, "1"))
+        with self.assertRaises(Conflict):
+            self.store.update_presentation(draft, "x"*64, 1, {"modelColor": "#ffffff"})
+        edit = {"type": "침대", "modelColor": "#00FF00"}
+        self.assertEqual(self.store.update_presentation(draft, sha, 1, edit)["version"], 2)
+        self.assertEqual(self.store.update_presentation(draft, sha, 1, edit)["version"], 2)
+        with self.assertRaises(Conflict):
+            self.store.update_presentation(draft, sha, 1, {"modelColor": "#ffffff"})
+        reopened = Registry(self.path)
+        self.assertIn(b"inputs:diffuseColor = (0, 1, 0)", reopened.quicklook(product, "2"))
+        self.assertEqual(reopened.draft_info(draft)["modelColor"], "#00ff00")
+        self.assertEqual(reopened.resolve(LINK)["products"][0]["visualMeshSha256"], sha)
+        with self.assertRaises(Conflict):
+            reopened.quicklook(product, "1")
+        reopened.update_presentation(draft, sha, 2, {"modelColor": None})
+        self.assertNotIn("modelColor", reopened.draft_info(draft))
+
     def test_optional_dimensions_persist_across_review_and_new_versions(self):
         ident = self.create(type="의자", seatMm=430, seatWidthMm=420, seatDepthMm=410)
         reopened = Registry(self.path)
@@ -119,6 +146,24 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(self.store.resolve(LINK.replace("/kr/", "/se/"))["products"], [])
         self.assertNotEqual(product_link("https://shop.example/item/1?color=1")[0],
                             product_link("https://shop.example/item/1?color=2")[0])
+
+    def test_public_catalog_pages_all_options_and_moves_updated_category(self):
+        ids = set()
+        for number in range(51):
+            draft = self.create(option=str(number))
+            self.store.put_mesh(draft, model())
+            ids.add(self.store.approve(draft)["id"])
+        first = self.store.catalog_page("책상")
+        second = self.store.catalog_page("책상", first["nextCursor"])
+        self.assertEqual((len(first["products"]), len(second["products"]), second["nextCursor"]), (50, 1, ""))
+        self.assertEqual({p["id"] for p in first["products"] + second["products"]}, ids)
+        replacement = self.create(option="0", type="의자")
+        self.store.put_mesh(replacement, model())
+        self.assertEqual(self.store.catalog_page("의자")["products"], [])
+        self.store.approve(replacement)
+        moved = self.store.catalog_page("의자")["products"]
+        self.assertEqual([(p["option"], p["visualMeshVersion"]) for p in moved], [("0", "2")])
+        self.assertEqual(len(self.store.catalog_page("책상")["products"]), 50)
 
     def test_reapproval_and_concurrent_seller_edits(self):
         a = self.create()
@@ -219,6 +264,7 @@ class HttpTests(unittest.TestCase):
                     api("POST", "/api/seller/drafts", BODY)
                 self.assertEqual(error.exception.code, 401)
                 query = "/api/products/resolve?" + urllib.parse.urlencode({"url": LINK})
+                category = "/api/products?" + urllib.parse.urlencode({"type": "의자"})
                 self.assertEqual(api("GET", query)["status"], "unregistered")
                 self.assertEqual(api("POST", "/api/requests", {"url": LINK, "requesterId": "device_xyz"})["count"], 1)
                 chair = {**BODY, "type": "의자", "seatMm": 450}
@@ -230,6 +276,7 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(headers["ETag"], '"' + hashlib.sha256(reviewed).hexdigest() + '"')
                 self.assertEqual(api("GET", url, seller=True)["seatMm"], 450)
                 self.assertEqual(api("GET", query)["status"], "unregistered")
+                self.assertEqual(api("GET", category)["products"], [])
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     api("POST", url + "/approve", {}, True)
                 self.assertEqual(error.exception.code, 400)
@@ -249,6 +296,8 @@ class HttpTests(unittest.TestCase):
                 receipt = api("POST", url + "/approve", publish, True)
                 self.assertEqual(api("POST", url + "/approve", publish, True), receipt)
                 p = api("GET", query)["products"][0]
+                self.assertEqual(api("GET", category), {"products": [p], "nextCursor": ""})
+                self.assertEqual(api("GET", "/api/products?" + urllib.parse.urlencode({"type": "침대"}))["products"], [])
                 self.assertEqual((p["seatMm"], p["visualMeshVersion"]), (450, "1"))
                 self.assertEqual(api("GET", p["meshUrl"]), model(2))
                 ar = "/api/products/" + p["id"] + "/model.usdz?v=" + p["visualMeshVersion"]

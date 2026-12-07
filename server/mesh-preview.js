@@ -9,7 +9,7 @@ window.RoomMeshPreview = function RoomMeshPreview(canvas) {
         frame = 0;
         if (!context || !mesh) return;
         const width = canvas.width, height = canvas.height;
-        const {points, faces, radius} = mesh;
+        const {points, faces, radius, color} = mesh;
         const scale = Math.min(width, height) * 0.44 / radius;
         const sin = Math.sin(yaw), cos = Math.cos(yaw);
         const up = Math.sin(tilt), front = Math.cos(tilt);
@@ -37,7 +37,8 @@ window.RoomMeshPreview = function RoomMeshPreview(canvas) {
             const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
             const light = Math.abs((nx*.3-ny*.65+nz*.7)/(Math.hypot(nx,ny,nz)||1));
             const shade = Math.round(77 + 117 * light);
-            context.fillStyle = 'rgb(' + shade + ',' + (shade+8) + ',' + (shade+4) + ')';
+            context.fillStyle = color ? 'rgb(' + color.map(channel => Math.round(channel*(.48 + .52*light))).join(',') + ')'
+                : 'rgb(' + shade + ',' + (shade+8) + ',' + (shade+4) + ')';
             context.beginPath();
             context.moveTo(projected[a], projected[a+1]);
             context.lineTo(projected[b], projected[b+1]);
@@ -106,7 +107,9 @@ window.RoomMeshPreview = function RoomMeshPreview(canvas) {
             for (let k=0; k<3; k++) points[i+k]=(points[i+k]-(lo[k]+hi[k])/2)*scale[k];
             radius=Math.max(radius,Math.hypot(points[i],points[i+1],points[i+2]));
         }
-        mesh = {points, faces, radius};
+        const color = /^#[0-9a-f]{6}$/i.test(dims.modelColor)
+            ? [1,3,5].map(index => parseInt(dims.modelColor.slice(index,index+2),16)) : null;
+        mesh = {points, faces, radius, color};
         yaw = -.55; tilt = .22;
         canvas.hidden = false;
         draw();

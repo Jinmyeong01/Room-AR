@@ -13,6 +13,7 @@ async function main() {
     const second = {...first,id:'2'.repeat(32),name:'테이블',state:'confirmed',note:'',kind:'confirmed'};
     let requests = [first,second], uploads=0, unauthorized=false, pendingPhoto;
     const banners=[];
+    const ticket={id:'9'.repeat(32),name:'KIVIK',type:'의자',option:'그레이',question:'등받이를 확인해 주세요.',reply:null};
     const uploaded = new Uint8Array([82,77,86,49]);
     const page = fs.readFileSync(path.join(__dirname,'developer.html'),'utf8');
     const dom = new JSDOM(page,{url:'http://127.0.0.1:8765/developer#token='+token,runScripts:'dangerously',
@@ -30,6 +31,10 @@ async function main() {
                 assert.equal(headers.Authorization,'Bearer '+token);
                 assert(!url.includes(token));
                 if (unauthorized) return Response.json({error:'Invalid key'},{status:401});
+                if (url==='/api/developer/seller-inquiries') return Response.json({inquiries:[ticket]});
+                if (url==='/api/developer/seller-inquiries/'+ticket.id+'/reply' && method==='POST'){
+                    ticket.reply=JSON.parse(body).reply; return Response.json({answered:true});
+                }
                 if (url===api) return Response.json({requests});
                 const entry=requests.find(r=>url.startsWith(api+'/'+r.id+'/'));
                 assert(entry,'route includes correct item');
@@ -60,6 +65,10 @@ async function main() {
             assert.fail('timed out: '+el('status').textContent);
         }
         await until(()=>!el('photo').hidden && !el('model').hidden);
+        assert.equal(el('sellerQuestion').textContent,ticket.question);
+        el('replyText').value='사진과 비교했습니다.';
+        el('sellerReply').dispatchEvent(new w.Event('submit',{cancelable:true}));
+        await until(()=>el('sellerAnswer').textContent.includes('사진과 비교했습니다.'));
         assert.equal(w.location.hash,'');
         assert.equal(w.localStorage.length+w.sessionStorage.length,0);
         assert.equal(el('itemName').textContent,first.name);

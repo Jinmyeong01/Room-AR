@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-[Serializable] public class FurnitureData { public string catalogId, registeredMeshSha256; public int registeredWidthMm, registeredDepthMm, registeredHeightMm; public string id=Guid.NewGuid().ToString(), name="책상", type="책상"; public float w=1.2f,d=.6f,h=.75f,x=1,z=1,yaw; public bool removed; }
+[Serializable] public class FurnitureData { public string catalogId, registeredMeshSha256, modelColor; public int registeredWidthMm, registeredDepthMm, registeredHeightMm; public string id=Guid.NewGuid().ToString(), name="책상", type="책상"; public float w=1.2f,d=.6f,h=.75f,x=1,z=1,yaw; public bool removed; }
 [Serializable] public class RoomData { public int schemaVersion=1,layoutRevision=1,arRevision; public string projectId=Guid.NewGuid().ToString(),name="내 방",roomInput="manual",planImageBase64="",planImageName="",selectedPlanRoom=""; public float w=4,d=3,h=2.4f; public Vector3 alternateRoomSize; public bool planScaleConfirmed, bundledPlanReference; public string planWidthRoomId; public AnalyzedFloorplan floorplan; public ManualRoomData manualRoom; public List<FurnitureData> furniture=new(); }
 public partial class RoomPrototype:MonoBehaviour {
  RoomData data=new(); VisualElement root,body; Label status; Transform world; Camera cam; int screen=1,selected; bool dirty,top; string message="치수를 입력해 방을 만들어 보세요."; readonly List<GameObject> models=new();

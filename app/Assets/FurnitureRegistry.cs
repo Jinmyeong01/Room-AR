@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Text;
@@ -9,7 +10,7 @@ using UnityEngine.UIElements;
 
 public partial class RoomPrototype
 {
-    [Serializable] sealed class RegistryResult { public string status = ""; public CatalogItem[] products = null; }
+    [Serializable] sealed class RegistryResult { public string status = ""; public CatalogItem[] products = null; public string nextCursor = ""; }
     [Serializable] sealed class RegistrationRequest { public string url, requesterId; }
     static readonly HttpClient registryClient = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect = false, UseCookies = false
@@ -51,6 +52,120 @@ public partial class RoomPrototype
         return id;
     }
 
+    static bool IsPublishedProduct(CatalogItem item) =>
+        item != null && !string.IsNullOrWhiteSpace(item.id) && !string.IsNullOrWhiteSpace(item.name) &&
+        item.widthMm > 0 && item.depthMm > 0 && item.heightMm > 0 && item.visualHeightMm >= 0 &&
+        RegistryMeshCache.ValidHash(item.visualMeshSha256) && item.meshUrl == "/api/meshes/" + item.visualMeshSha256;
+
+    async Task CacheRegistryProduct(string endpoint, CatalogItem item, CancellationToken token)
+    {
+        if (!IsPublishedProduct(item)) throw new InvalidDataException("등록된 모델의 치수 또는 파일 정보가 잘못되었습니다.");
+        var path = Application.persistentDataPath;
+        if (!await Task.Run(() => RegistryMeshCache.Contains(path, item.visualMeshSha256), token)) {
+            var bytes = await RegistryBytes(endpoint, item.meshUrl, null, RegistryMeshCache.MaxMeshBytes, token);
+            token.ThrowIfCancellationRequested();
+            await Task.Run(() => RegistryMeshCache.Store(path, item.visualMeshSha256, bytes), token);
+        }
+        token.ThrowIfCancellationRequested();
+        item.visualMesh = "registry";
+    }
+
+    // Bundle cards remain usable while the seller's published versions load.
+    void BindPublishedCatalog(VisualElement grid, VisualElement controls, string category,
+        Func<CatalogItem, Action, VisualElement> addCard, Action filter)
+    {
+        var lifetime = new CancellationTokenSource();
+        var token = lifetime.Token;
+        grid.RegisterCallback<DetachFromPanelEvent>(_ => { lifetime.Cancel(); lifetime.Dispose(); });
+        var tiles = new Dictionary<string, VisualElement>();
+        var previewed = new HashSet<VisualElement>();
+        var note = Label(controls, "", "note");
+        note.style.display = DisplayStyle.None;
+        string endpoint = null;
+        bool listing = false, previewing = false, placing = false;
+
+        void Status(string message) {
+            note.text = message;
+            note.style.display = message.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+        async void Place(CatalogItem item) {
+            if (placing || token.IsCancellationRequested) return;
+            placing = true;
+            Status("3D 모델을 불러오는 중입니다.");
+            try {
+                await CacheRegistryProduct(endpoint, item, token);
+                Status("");
+                AddPlacedFurniture(item.Place(), true);
+            } catch (Exception e) {
+                if (!token.IsCancellationRequested) Status("가구를 배치할 수 없습니다. " + e.Message);
+            } finally { placing = false; }
+        }
+        async void Refresh() {
+            if (listing || token.IsCancellationRequested) return;
+            listing = true;
+            try {
+                endpoint = await SellerEndpoint(token);
+                var products = new Dictionary<string, CatalogItem>();
+                string cursor = "";
+                do {
+                    string route = "/api/products?type=" + Uri.EscapeDataString(category) + "&after=" + Uri.EscapeDataString(cursor);
+                    var bytes = await RegistryBytes(endpoint, route, null, 1024 * 1024, token);
+                    token.ThrowIfCancellationRequested();
+                    var page = JsonUtility.FromJson<RegistryResult>(Encoding.UTF8.GetString(bytes));
+                    if (page?.products == null) throw new InvalidDataException("등록된 가구 목록을 읽을 수 없습니다.");
+                    foreach (var product in page.products) {
+                        if (!IsPublishedProduct(product) || product.type != category || products.ContainsKey(product.id))
+                            throw new InvalidDataException("등록 상품 정보가 올바르지 않습니다.");
+                        product.visualMesh = "registry";
+                        products.Add(product.id, product);
+                    }
+                    if (!string.IsNullOrEmpty(page.nextCursor) && string.CompareOrdinal(page.nextCursor, cursor) <= 0)
+                        throw new InvalidDataException("등록 상품 목록 순서가 올바르지 않습니다.");
+                    cursor = page.nextCursor;
+                } while (!string.IsNullOrEmpty(cursor));
+                foreach (string id in new List<string>(tiles.Keys)) {
+                    var tile = tiles[id];
+                    if (products.TryGetValue(id, out var p) && p.visualMeshVersion == ((CatalogItem)tile.userData).visualMeshVersion) continue;
+                    previewed.Remove(tile);
+                    tile.RemoveFromHierarchy();
+                    tiles.Remove(id);
+                }
+                foreach (var p in products.Values) {
+                    if (tiles.ContainsKey(p.id)) continue;
+                    var tile = addCard(p, () => Place(p));
+                    tile.SendToBack();
+                    tiles.Add(p.id, tile);
+                }
+                filter();
+                if (note.text.StartsWith("판매자 목록", StringComparison.Ordinal)) Status("");
+            } catch (Exception e) {
+                if (!token.IsCancellationRequested) Status("판매자 목록을 불러올 수 없습니다. " + e.Message);
+            } finally { listing = false; }
+        }
+        async void LoadVisiblePreview() {
+            if (previewing || token.IsCancellationRequested) return;
+            var scroll = grid.GetFirstAncestorOfType<ScrollView>();
+            if (scroll == null) return;
+            foreach (var tile in tiles.Values) {
+                if (previewed.Contains(tile) || tile.resolvedStyle.display == DisplayStyle.None ||
+                    !tile.worldBound.Overlaps(scroll.contentViewport.worldBound)) continue;
+                previewed.Add(tile);
+                previewing = true;
+                try {
+                    var item = (CatalogItem)tile.userData;
+                    await CacheRegistryProduct(endpoint, item, token);
+                    if (tile.panel != null)
+                        SetCatalogPicture(tile.Q("picture"), catalogPreviews.FindPlaced(item.Place(), item), true);
+                } catch (Exception e) {
+                    if (!token.IsCancellationRequested) Debug.LogWarning("Catalog preview: " + e.Message);
+                } finally { previewing = false; }
+                return;
+            }
+        }
+        grid.schedule.Execute(Refresh).Every(5000);
+        grid.schedule.Execute(LoadVisiblePreview).Every(250);
+    }
+
     void RegistryLinkUI()
     {
         string endpoint = RoomRegistrySettings.BaseUrl;
@@ -87,21 +202,8 @@ public partial class RoomPrototype
 
         async Task FetchModel(CatalogItem item, CancellationToken token)
         {
-            if (string.IsNullOrWhiteSpace(item.id) || string.IsNullOrWhiteSpace(item.name) ||
-                item.widthMm <= 0 || item.depthMm <= 0 || item.heightMm <= 0 || item.visualHeightMm < 0 ||
-                !RegistryMeshCache.ValidHash(item.visualMeshSha256) || item.meshUrl != "/api/meshes/" + item.visualMeshSha256)
-                throw new InvalidDataException("등록된 모델의 치수 또는 파일 정보가 잘못되었습니다.");
             results.Clear(); Label(results, "3D 모델을 불러오는 중입니다.", "meta");
-            var path = Application.persistentDataPath;
-            bool cached = await Task.Run(() => RegistryMeshCache.Contains(path, item.visualMeshSha256), token);
-            token.ThrowIfCancellationRequested();
-            if (!cached) {
-                byte[] bytes = await RegistryBytes(endpoint, item.meshUrl, null, RegistryMeshCache.MaxMeshBytes, token);
-                token.ThrowIfCancellationRequested();
-                await Task.Run(() => RegistryMeshCache.Store(path, item.visualMeshSha256, bytes), token);
-            }
-            token.ThrowIfCancellationRequested();
-            item.visualMesh = "registry";
+            await CacheRegistryProduct(endpoint, item, token);
             PlaceCatalogProduct(item);
         }
 

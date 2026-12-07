@@ -15,6 +15,7 @@ import secrets
 import threading
 
 import buyer_models
+import seller_inquiries
 from urllib.parse import parse_qs, urlsplit
 
 from registry_store import Conflict, MAX_MESH, NotFound, Registry
@@ -103,6 +104,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if buyer_models.handle(self, route, parts.query):
             return
+        if route.startswith("/api/developer/seller-inquiries"):
+            buyer_models.require_developer(self)
+            return seller_inquiries.developer(self, route)
         quicklook = re.fullmatch(r"/api/products/(reg-[a-f0-9]{32})/model\.usdz", route)
         if quicklook and self.command in ("GET", "HEAD"):
             return self._quicklook(quicklook[1], parts.query)
@@ -120,6 +124,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/seller":
                 from seller_web import HTML
                 return self._send(200, "text/html; charset=utf-8", HTML.encode())
+            if route == "/api/products":
+                query = parse_qs(parts.query, max_num_fields=2)
+                return self._json(self.store.catalog_page(query.get("type", [""])[0], query.get("after", [""])[0]))
             if route == "/api/products/resolve":
                 urls = parse_qs(parts.query, max_num_fields=16).get("url")
                 if not urls or len(urls) != 1:
@@ -142,6 +149,9 @@ class Handler(BaseHTTPRequestHandler):
             private_route = re.match(r"/api/seller/(?:drafts|demo-mesh)/([a-f0-9]{32})(?:/|$)",route)
             if private_route:
                 self.store.ensure_seller_draft(private_route[1])
+            inquiry = re.fullmatch(r"/api/seller/drafts/([a-f0-9]{32})/inquiries", route)
+            if inquiry:
+                return seller_inquiries.seller(self, inquiry[1])
             if self.command == "GET" and route == "/api/seller/requests":
                 return self._json(self.store.requests())
             if self.command == "GET" and route == "/api/seller/drafts":
@@ -167,8 +177,16 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, content_type, photo, {"ETag": f'"{digest}"'})
                     return self._json(queue.status(draft_id))
                 if self.command == "POST" and not photo_route:
-                    data = self._body(MAX_PHOTO, PHOTO_TYPES)
-                    return self._json(queue.submit(draft_id, data, self.headers.get_content_type()), 202)
+                    mime = self.headers.get_content_type()
+                    if mime == "application/json":
+                        from seller_source import download_product_photo
+                        draft = self.store.draft_info(draft_id)
+                        if draft["state"] == "approved":
+                            raise Conflict("공개한 상품은 새 초안을 만들어 주세요.")
+                        data, mime = download_product_photo(draft, self._data().get("photoUrl"), MAX_PHOTO, PHOTO_TYPES)
+                    else:
+                        data = self._body(MAX_PHOTO, PHOTO_TYPES)
+                    return self._json(queue.submit(draft_id, data, mime), 202)
             demo = re.fullmatch(r"/api/seller/demo-mesh/([a-f0-9]{32})", route)
             if demo and self.command == "POST":
                 from demo_mesh import mesh_for_draft
@@ -177,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
             info = re.fullmatch(r"/api/seller/drafts/([a-f0-9]{32})", route)
             if info and self.command == "GET":
                 return self._json(self.store.draft_info(info[1]))
-            draft = re.fullmatch(r"/api/seller/drafts/([a-f0-9]{32})/(mesh|approve)", route)
+            draft = re.fullmatch(r"/api/seller/drafts/([a-f0-9]{32})/(mesh|approve|presentation)", route)
             if draft:
                 draft_id, action = draft.groups()
                 if self.command == "GET" and action == "mesh":
@@ -187,12 +205,14 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "PUT" and action == "mesh":
                     data = self._body(MAX_MESH, {"application/octet-stream"})
                     return self._json(self.store.put_mesh(draft_id, data, self.headers.get("X-Expected-Mesh")))
-                if self.command == "POST" and action == "approve":
+                if self.command == "POST" and action in ("approve", "presentation"):
                     data = self._data()
                     digest = data.get("visualMeshSha256")
                     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
                         raise ValueError("검토한 모델을 다시 열고 수락해 주세요.")
-                    return self._json(self.store.approve(draft_id, digest))
+                    if action == "presentation":
+                        return self._json(self.store.update_presentation(draft_id, digest, data.get("version"), data))
+                    return self._json(self.store.approve(draft_id, digest, data))
 
         raise NotFound("Unknown route")
 

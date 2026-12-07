@@ -15,7 +15,7 @@ from trellis_backend import backend_config, run
 
 
 MAX_PHOTO = 8 * 1024**2
-PHOTO_TYPES = {"image/png", "image/jpeg", "image/webp"}
+PHOTO_TYPES = {"image/png", "image/jpeg", "image/webp", "image/avif"}
 LABELS = {
     "idle": "아직 이 초안에 접수된 사진이 없습니다.",
     "queued": "사진이 접수되었습니다. GPU 작업을 기다리고 있습니다.",
@@ -34,15 +34,23 @@ def configuration():
 
 def validate_photo(raw, mime):
     from PIL import Image, UnidentifiedImageError
+    Image.init()
+    formats = tuple(name for name in ("PNG", "JPEG", "WEBP", "AVIF") if name in Image.OPEN)
     try:
-        with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as image:
-            if image.get_format_mimetype() != mime:
+        with Image.open(BytesIO(raw), formats=formats) as image:
+            actual = image.get_format_mimetype()
+            # Retail sites can deliver AVIF bytes under a .jpg filename.
+            if actual != mime and (actual, mime) != ("image/avif", "image/jpeg"):
                 raise ValueError("파일의 형식과 사진 형식이 다릅니다.")
             if max(image.size) > 10000 or image.width * image.height > 20_000_000:
                 raise ValueError("사진은 2천만 화소 이하로 줄여 주세요.")
-            image.verify()
+            if image.format == "AVIF":
+                image.load()
+            else:
+                image.verify()
+            return actual
     except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError) as exc:
-        raise ValueError("읽을 수 있는 PNG, JPEG 또는 WebP 사진을 선택해 주세요.") from exc
+        raise ValueError("사진을 해독할 수 없습니다. PNG 또는 JPEG로 내보낸 파일을 선택해 주세요.") from exc
 
 
 class GenerationQueue:
@@ -81,12 +89,12 @@ class GenerationQueue:
 
     def submit(self, draft_id, raw, mime):
         if len(raw) > MAX_PHOTO or mime not in PHOTO_TYPES:
-            raise ValueError("8 MB 이하의 PNG, JPEG 또는 WebP 사진을 선택해 주세요.")
+            raise ValueError("8 MB 이하의 PNG, JPEG, WebP 또는 AVIF 사진을 선택해 주세요.")
         try:
             configuration()
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
-        validate_photo(raw, mime)
+        mime = validate_photo(raw, mime)
         digest = sha256(raw).hexdigest()
         with self.store.writing() as db:
             draft = self.store._draft_row(db, draft_id)
