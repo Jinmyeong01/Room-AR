@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
 from quicklook import package_mesh
+from phone_materials import catalog
 from rmv1 import MAX_MESH, checked_mesh
 
 
@@ -85,6 +86,22 @@ def dimensions(value, label, minimum=1):
     return value
 
 
+# Public names match Unity's catalog. The axes bound each physical measurement.
+PART_DIMENSIONS = {
+    "seatMm": (("의자",), ("heightMm",)),
+    "seatWidthMm": (("의자",), ("widthMm",)),
+    "seatDepthMm": (("의자",), ("depthMm",)),
+    "topMm": (("책상",), ("heightMm",)),
+    "legMm": (("책상",), ("widthMm", "depthMm")),
+    "clearanceHeightMm": (("책상",), ("heightMm",)),
+    "underBedClearanceMm": (("침대",), ("heightMm",)),
+    "interiorWidthMm": (("옷장",), ("widthMm",)),
+    "drawerWidthMm": (("책상", "침대", "옷장"), ("widthMm",)),
+    "drawerDepthMm": (("책상", "침대", "옷장"), ("depthMm",)),
+    "drawerHeightMm": (("책상", "침대", "옷장"), ("heightMm",)),
+}
+
+
 def product_fields(data):
     key, source = product_link(data.get("source"))
     fields = {"source": source, "name": string(data.get("name"), "product name"),
@@ -100,8 +117,18 @@ def product_fields(data):
     for label in ("widthMm", "depthMm", "heightMm"):
         fields[label] = dimensions(data.get(label), label)
     fields["visualHeightMm"] = dimensions(data.get("visualHeightMm", 0), "visualHeightMm", 0)
+    for label, (categories, axes) in PART_DIMENSIONS.items():
+        value = data.get(label)
+        if value is None:
+            continue
+        value = dimensions(value, label, 0)
+        if value == 0:
+            continue
+        if fields["type"] not in categories or value > min(fields[axis] for axis in axes):
+            raise ValueError(f"Measured {label} must match the category and fit within the overall dimensions")
+        fields[label] = value
     photos = data.get("photos")
-    if not isinstance(photos, list) or not 1 <= len(photos) <= 40:
+    if not isinstance(photos, list) or len(photos) > 40 or (not photos and data.get("photoInput") != "upload"):
         raise ValueError("At least one product photo URL is required (maximum 40)")
     fields["photos"] = []
     for photo in photos:
@@ -122,7 +149,22 @@ CREATE TABLE IF NOT EXISTS drafts(
  id TEXT PRIMARY KEY, product TEXT NOT NULL REFERENCES products(id), base_version INTEGER NOT NULL,
  metadata TEXT NOT NULL, mesh TEXT REFERENCES meshes(hash), published_version INTEGER);
 CREATE INDEX IF NOT EXISTS draft_mesh ON drafts(mesh,published_version);
+CREATE TABLE IF NOT EXISTS buyer_models(
+ draft TEXT PRIMARY KEY REFERENCES drafts(id), owner TEXT NOT NULL, measured INTEGER NOT NULL,
+ state TEXT NOT NULL DEFAULT 'generating', revision INTEGER NOT NULL DEFAULT 0,
+ event TEXT, note TEXT NOT NULL DEFAULT '', developer_note TEXT NOT NULL DEFAULT '',
+ created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS buyer_owner ON buyer_models(owner);
+CREATE TABLE IF NOT EXISTS buyer_events(
+ draft TEXT NOT NULL REFERENCES buyer_models(draft), revision INTEGER NOT NULL,
+ kind TEXT NOT NULL, mesh TEXT NOT NULL, note TEXT NOT NULL, created TEXT NOT NULL,
+ PRIMARY KEY(draft,revision,kind));
 CREATE TABLE IF NOT EXISTS quicklooks(draft TEXT PRIMARY KEY REFERENCES drafts(id), bytes BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS trellis_jobs(
+ draft TEXT PRIMARY KEY REFERENCES drafts(id), state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+ photo_hash TEXT NOT NULL, mime TEXT NOT NULL, photo BLOB NOT NULL, expected_mesh TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trellis_receipts(
+ draft TEXT PRIMARY KEY REFERENCES trellis_jobs(draft) ON DELETE CASCADE, report TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests(
  link TEXT NOT NULL, source TEXT NOT NULL, requester TEXT NOT NULL, PRIMARY KEY(link,requester));
 """
@@ -137,10 +179,13 @@ class Registry:
             db.executescript(SCHEMA)
         # Migrate previously published products once at server start.
         with self.writing() as db:
-            missing = db.execute("""SELECT current_draft FROM products WHERE current_draft IS NOT NULL
-                         AND NOT EXISTS (SELECT 1 FROM quicklooks WHERE draft=current_draft)""").fetchall()
-            for item in missing:
-                self._export_ar(db, self._draft_row(db, item["current_draft"]))
+            if "appearance_key" not in {r["name"] for r in db.execute("PRAGMA table_info(quicklooks)")}:
+                db.execute("ALTER TABLE quicklooks ADD COLUMN appearance_key TEXT")
+            rows = db.execute("""SELECT d.*, q.appearance_key FROM products p JOIN drafts d ON d.id=p.current_draft
+                                 LEFT JOIN quicklooks q ON q.draft=d.id""").fetchall()
+            for item in rows:
+                if item["appearance_key"] != self._appearance_key(item["mesh"]):
+                    self._export_ar(db, item)
 
     @contextlib.contextmanager
     def connection(self):
@@ -194,9 +239,14 @@ class Registry:
 
     def drafts(self):
         with self.connection() as db:
-            return {"drafts": [self._describe(row) for row in db.execute("SELECT * FROM drafts ORDER BY rowid DESC")]}
+            return {"drafts": [self._describe(row) for row in db.execute("SELECT * FROM drafts WHERE id NOT IN (SELECT draft FROM buyer_models) ORDER BY rowid DESC")]}
 
-    def put_mesh(self, draft_id, data, expected=None):
+    def ensure_seller_draft(self, draft_id):
+        with self.connection() as db:
+            if db.execute("SELECT 1 FROM buyer_models WHERE draft=?", (draft_id,)).fetchone():
+                raise NotFound("Unknown seller draft")
+
+    def put_mesh(self, draft_id, data, expected=None, *, generation=None, report=None):
         digest = checked_mesh(data)
         with self.writing() as db:
             row = self._draft_row(db, draft_id)
@@ -204,6 +254,26 @@ class Registry:
                 raise Conflict("Create a new draft to change a published option")
             if expected is not None and expected != (row["mesh"] or "none") and digest != row["mesh"]:
                 raise Conflict("The draft model changed while this job was running")
+            job = db.execute("SELECT state,photo_hash FROM trellis_jobs WHERE draft=?", (draft_id,)).fetchone()
+            if generation is not None:
+                if not job or job["state"] != "running" or job["photo_hash"] != generation:
+                    raise Conflict("이 사진의 생성 작업이 변경되었습니다.")
+                db.execute("INSERT OR REPLACE INTO trellis_receipts(draft,report) VALUES(?,?)",
+                           (draft_id, json.dumps(report, allow_nan=False)))
+                db.execute("UPDATE trellis_jobs SET state='ready',error='' WHERE draft=?", (draft_id,))
+                buyer = db.execute("SELECT measured FROM buyer_models WHERE draft=?", (draft_id,)).fetchone()
+                if buyer is not None:
+                    if not buyer["measured"]:
+                        metadata = json.loads(row["metadata"])
+                        metadata.update(zip(("widthMm", "depthMm", "heightMm"), report["dimensionsMm"]))
+                        db.execute("UPDATE drafts SET metadata=? WHERE id=?", (json.dumps(metadata), draft_id))
+                    db.execute("""UPDATE buyer_models SET state='review',revision=revision+1,
+                                  updated=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE draft=?""", (draft_id,))
+            elif job:
+                if job["state"] in ("queued", "running"):
+                    raise Conflict("사진으로 모델을 생성 중입니다. 완료 후 다시 시도해 주세요.")
+                if digest != row["mesh"] or job["state"] == "failed":
+                    db.execute("DELETE FROM trellis_jobs WHERE draft=?", (draft_id,))
             db.execute("INSERT OR IGNORE INTO meshes VALUES(?,?)", (digest, data))
             db.execute("UPDATE drafts SET mesh=? WHERE id=?", (digest, draft_id))
             if row["mesh"] and row["mesh"] != digest:
@@ -213,17 +283,27 @@ class Registry:
 
     def draft_mesh(self, draft_id):
         with self.connection() as db:
-            row = self._draft_row(db, draft_id)
-            if not row["mesh"]:
+            row = db.execute("""SELECT m.bytes FROM drafts d LEFT JOIN meshes m ON d.mesh=m.hash
+                                WHERE d.id=?""", (draft_id,)).fetchone()
+            if row is None:
+                raise NotFound("Unknown draft")
+            if row["bytes"] is None:
                 raise NotFound("No model has been uploaded")
-            return db.execute("SELECT bytes FROM meshes WHERE hash=?", (row["mesh"],)).fetchone()["bytes"]
+            return row["bytes"]
+
+    @staticmethod
+    def _appearance_key(digest):
+        spec = catalog().get(digest, {})
+        payload = json.dumps([2, spec.get("palette"), spec.get("faceMaterials")], separators=(",", ":"))
+        return hashlib.sha256(payload.encode()).hexdigest()
 
     @staticmethod
     def _export_ar(db, draft):
         fields = json.loads(draft["metadata"])
         raw = db.execute("SELECT bytes FROM meshes WHERE hash=?", (draft["mesh"],)).fetchone()["bytes"]
         archive = package_mesh(raw, fields["widthMm"], fields["depthMm"], fields["visualHeightMm"] or fields["heightMm"])
-        db.execute("INSERT INTO quicklooks(draft,bytes) VALUES(?,?)", (draft["id"], archive))
+        db.execute("INSERT OR REPLACE INTO quicklooks(draft,bytes,appearance_key) VALUES(?,?,?)",
+                   (draft["id"], archive, Registry._appearance_key(draft["mesh"])))
 
     def quicklook(self, product_id, version=None):
         with self.connection() as db:
@@ -238,6 +318,11 @@ class Registry:
     def approve(self, draft_id, expected_hash=None):
         with self.writing() as db:
             row = self._draft_row(db, draft_id)
+            if db.execute("SELECT 1 FROM buyer_models WHERE draft=?", (draft_id,)).fetchone():
+                raise Conflict("구매자 개인 모델은 상품으로 공개할 수 없습니다.")
+            job = db.execute("SELECT state FROM trellis_jobs WHERE draft=?", (draft_id,)).fetchone()
+            if job and job["state"] != "ready":
+                raise Conflict("이 사진의 모델 생성과 검토를 완료한 뒤 수락해 주세요.")
             if not row["mesh"]:
                 raise Conflict("Upload and review a model before approval")
             if expected_hash is not None and row["mesh"] != expected_hash:

@@ -14,6 +14,8 @@ struct LayoutItem {
     let depth: Float
     let vertices: [SIMD3<Float>]
     let indices: [UInt32]
+    let palette: [UInt32]
+    let faceMaterials: [UInt8]
 }
 
 private struct InvalidLayout: LocalizedError {
@@ -52,11 +54,33 @@ private struct WireLayout: Decodable {
     let floor: WireFloor
 }
 
+private struct WireAppearance: Decodable {
+    let palette: [String]
+    let faceMaterials: String
+    func validated(triangles: Int) throws -> ([UInt32],[UInt8]) {
+        let bad = InvalidLayout("가구의 부위별 색 정보를 확인해 주세요.")
+        guard (1...256).contains(palette.count) else { throw bad }
+        let colors = try palette.map { value -> UInt32 in
+            guard value.first == "#", value.utf8.count == 7,
+                  value.dropFirst().allSatisfy({ $0.isHexDigit }), let rgb = UInt32(value.dropFirst(), radix:16) else { throw bad }
+            return rgb
+        }
+        if colors.count == 1 {
+            guard faceMaterials.isEmpty else { throw bad }
+            return (colors,[])
+        }
+        guard faceMaterials.utf8.count == 4*((triangles+2)/3), let slots = Data(base64Encoded:faceMaterials),
+              slots.count == triangles, slots.allSatisfy({ Int($0) < colors.count }) else { throw bad }
+        return (colors,Array(slots))
+    }
+}
+
 private struct Details: Decodable {
     let name: String
     let modelCredit: String?
     let widthMm, depthMm, heightMm: Int
     let layout: WireLayout?
+    let appearance: WireAppearance?
 }
 
 private func cross(_ a: Point, _ b: Point) -> Double { a.x * b.y - a.y * b.x }
@@ -257,6 +281,7 @@ struct LayoutScene {
             guard (3...500_000).contains(nv), (1...1_000_000).contains(nt), raw.count == 12+12*(nv+nt) else {
                 throw InvalidLayout("가구 메시 크기가 맞지 않습니다.")
             }
+            let (palette, faceMaterials) = try info.appearance?.validated(triangles: nt) ?? ([UInt32(0x8c9187)], [])
             let width = Float(info.widthMm)/1000, depth = Float(info.depthMm)/1000, height = Float(info.heightMm)/1000
             let single = WireItem(name: info.name, firstTriangle: 0, triangleCount: nt, x: 0, z: 0, yaw: 0, width: width, depth: depth)
             let entries = info.layout?.items ?? [single]
@@ -313,7 +338,8 @@ struct LayoutScene {
                 }
                 seen[e.name,default:0] += 1
                 let label = totals[e.name] == 1 ? e.name : "\(e.name) \(seen[e.name]!)"
-                items.append(LayoutItem(label:label,pose:e.pose,width:e.width,depth:e.depth,vertices:vertices,indices:indices))
+                items.append(LayoutItem(label:label,pose:e.pose,width:e.width,depth:e.depth,vertices:vertices,indices:indices,
+                    palette:palette,faceMaterials:faceMaterials.isEmpty ? [] : Array(faceMaterials[e.firstTriangle..<(e.firstTriangle+e.triangleCount)])))
             }
             return items
         }

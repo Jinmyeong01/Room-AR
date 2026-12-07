@@ -10,11 +10,13 @@
 		BA0000000000000000000018 = { isa = PBXBuildFile; fileRef = BA000000000000000000000E; };
 		BA000000000000000000000F = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraViewController.swift; sourceTree = "<group>"; };
 		BA0000000000000000000019 = { isa = PBXBuildFile; fileRef = BA000000000000000000000F; };
+		BA0000000000000000000020 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorPlacement.swift; sourceTree = "<group>"; };
+		BA0000000000000000000021 = { isa = PBXBuildFile; fileRef = BA0000000000000000000020; };
 		BA0000000000000000000011 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BA0000000000000000000012 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RoomARCamera.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		BA000000000000000000001E = { isa = PBXGroup; children = (BA000000000000000000000B,BA000000000000000000000C,BA000000000000000000000D,BA000000000000000000000E,BA000000000000000000000F,BA0000000000000000000011,BA000000000000000000001F,); sourceTree = "<group>"; };
+		BA000000000000000000001E = { isa = PBXGroup; children = (BA000000000000000000000B,BA000000000000000000000C,BA000000000000000000000D,BA000000000000000000000E,BA000000000000000000000F,BA0000000000000000000020,BA0000000000000000000011,BA000000000000000000001F,); sourceTree = "<group>"; };
 		BA000000000000000000001F = { isa = PBXGroup; children = (BA0000000000000000000012,); name = Products; sourceTree = "<group>"; };
-		BA0000000000000000000028 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BA0000000000000000000015,BA0000000000000000000016,BA0000000000000000000017,BA0000000000000000000018,BA0000000000000000000019,); runOnlyForDeploymentPostprocessing = 0; };
+		BA0000000000000000000028 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BA0000000000000000000015,BA0000000000000000000016,BA0000000000000000000017,BA0000000000000000000018,BA0000000000000000000019,BA0000000000000000000021,); runOnlyForDeploymentPostprocessing = 0; };
 		BA0000000000000000000029 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		BA000000000000000000002A = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		BA0000000000000000000032 = { isa = PBXNativeTarget; buildConfigurationList = BA000000000000000000003D; buildPhases = (BA0000000000000000000028,BA0000000000000000000029,BA000000000000000000002A,); buildRules = (); dependencies = (); name = RoomARCamera; productName = RoomARCamera; productReference = BA0000000000000000000012; productType = "com.apple.product-type.application"; };

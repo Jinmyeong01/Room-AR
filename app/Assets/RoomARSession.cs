@@ -29,6 +29,7 @@ public sealed partial class RoomARSession : MonoBehaviour
     public int FloorCount { get; private set; }
     public int WallCount { get; private set; }
     public bool HasTarget { get; private set; }
+    public bool NeedsFloorReference => !singleItemSession && !IsRehearsal && !confirmedFloorY.HasValue;
     public Vector2 TargetScreenPoint;
     public bool PermissionDenied { get; private set; }
     GameObject rig, sessionObject;
@@ -51,6 +52,9 @@ public sealed partial class RoomARSession : MonoBehaviour
 
     Vector2[] roomBoundary;
     Vector3 alignmentCorner;
+    bool singleItemSession;
+    float? observedFloorY, confirmedFloorY;
+    const float FloorTolerance = .10f;
 
     void SetRoomBoundary(float width, float depth, Vector2[] perimeter)
     {
@@ -64,9 +68,10 @@ public sealed partial class RoomARSession : MonoBehaviour
         alignmentCorner = new Vector3(corner.x, 0, corner.y);
     }
 
-    public void Begin(float width, float depth, Vector2[] perimeter = null)
+    public void Begin(float width, float depth, Vector2[] perimeter = null, bool singleItem = false)
     {
         if (Busy || Live) return;
+        singleItemSession = singleItem;
         SetRoomBoundary(width, depth, perimeter);
         PermissionDenied = false; Busy = true; generation++;
         startedAt = Time.realtimeSinceStartup;
@@ -173,11 +178,23 @@ public sealed partial class RoomARSession : MonoBehaviour
         }
         wasTracking = now;
         int floors = 0, walls = 0;
+        float? lowestClassified = null, lowestUnknown = null;
         foreach (var plane in planes.trackables) {
-            if (plane.trackingState != TrackingState.Tracking) continue;
-            if (plane.alignment == PlaneAlignment.HorizontalUp) floors++;
+            if (plane.trackingState != TrackingState.Tracking || plane.subsumedBy != null) continue;
+            if (plane.alignment == PlaneAlignment.HorizontalUp) {
+                if (singleItemSession) floors++;
+                else if (plane.center.y < cameraView.transform.position.y && IsFloorCandidate(plane.classifications)) {
+                    floors++;
+                    float y = plane.center.y;
+                    if ((plane.classifications & PlaneClassifications.Floor) != 0)
+                        lowestClassified = Mathf.Min(lowestClassified ?? y, y);
+                    else
+                        lowestUnknown = Mathf.Min(lowestUnknown ?? y, y);
+                }
+            }
             if (plane.alignment == PlaneAlignment.Vertical) walls++;
         }
+        observedFloorY = lowestClassified ?? lowestUnknown;
         FloorCount = floors; WallCount = walls;
         HasTarget = FloorHit(TargetScreenPoint, out target);
         if (frames == 0 && Time.realtimeSinceStartup - startedAt > 20) {
@@ -193,11 +210,29 @@ public sealed partial class RoomARSession : MonoBehaviour
         if (!Tracking || raycasts == null || !raycasts.Raycast(screenPoint, hits, TrackableType.PlaneWithinPolygon)) return false;
         foreach (var hit in hits) {
             var plane = planes.GetPlane(hit.trackableId);
-            if (plane == null || plane.alignment != PlaneAlignment.HorizontalUp || plane.trackingState != TrackingState.Tracking) continue;
+            if (plane == null || plane.alignment != PlaneAlignment.HorizontalUp || plane.trackingState != TrackingState.Tracking || plane.subsumedBy != null) continue;
+            float? lockedY = HasCorner ? placement.position.y : confirmedFloorY;
+            if (!singleItemSession && !AcceptLayoutFloor(plane.classifications, hit.pose.position.y,
+                cameraView.transform.position.y, lockedY ?? observedFloorY)) continue;
             floor = hit.pose;
+            if (!singleItemSession && lockedY.HasValue) floor.position.y = lockedY.Value;
             return true;
         }
         return false;
+    }
+
+    static bool IsFloorCandidate(PlaneClassifications kind) =>
+        kind == PlaneClassifications.None || kind == PlaneClassifications.Floor;
+
+    public static bool AcceptLayoutFloor(PlaneClassifications kind, float y, float cameraY, float? level) =>
+        IsFloorCandidate(kind) && level.HasValue && y < cameraY && Mathf.Abs(y - level.Value) <= FloorTolerance;
+
+    public void ConfirmFloorReference()
+    {
+        if (!NeedsFloorReference || Busy || !FloorHit(TargetScreenPoint, out var floor)) return;
+        confirmedFloorY = floor.position.y;
+        Status = "바닥 높이를 정했습니다. 이제 도면과 일치하는 방 모서리를 비춰 주세요.";
+        Changed?.Invoke();
     }
 
     public void PlaceSingleFurniture(Vector2 screenPoint)
@@ -215,7 +250,7 @@ public sealed partial class RoomARSession : MonoBehaviour
     }
     public void ChooseCorner()
     {
-        if (!Tracking || !HasTarget || Busy || HasCorner) return;
+        if (!Tracking || !HasTarget || Busy || HasCorner || NeedsFloorReference) return;
         if (IsRehearsal) { SelectRehearsalCorner(); return; }
         AddAnchor(new Pose(target.position, Quaternion.identity), false);
     }
@@ -302,9 +337,10 @@ public sealed partial class RoomARSession : MonoBehaviour
     {
         // Invalidate an in-flight anchor result too.
         generation++; Busy = false; Aligned = false; PlacementFeedback = null;
+        confirmedFloorY = null;
         ReleasePlacement();
         if (IsRehearsal) SetRehearsalPoint(alignmentCorner);
-        Status = "기준 모서리부터 다시 맞춰 주세요.";
+        Status = IsRehearsal ? "기준 모서리부터 다시 맞춰 주세요." : "가구 옆에 드러난 실제 바닥을 비춰 주세요.";
         if (notify) Changed?.Invoke();
     }
     void ReleasePlacement()

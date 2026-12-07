@@ -1,0 +1,92 @@
+{
+  "model_id": "microsoft/TRELLIS-image-large",
+  "model_revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+  "checkpoint_models": [
+    "sparse_structure_decoder",
+    "sparse_structure_flow_model",
+    "slat_decoder_mesh",
+    "slat_flow_model"
+  ],
+  "official_pipeline_models_omitted": [
+    "slat_decoder_gs",
+    "slat_decoder_rf"
+  ],
+  "omission_reason": "These output decoders are never used by formats=[mesh]; original shape weights/config retained",
+  "pipeline_config": {
+    "path": "pipeline.json",
+    "sha256": "84a0d626e0605d6b64dddad6c115edfb54b0f4fe057e31ca27a926514ba9c8d9"
+  },
+  "dino_checkpoint": "auxiliary/dinov2_vitl14_reg4_pretrain.pth",
+  "dino_entrypoint": "dinov2_vitl14_reg",
+  "dino_source": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth",
+  "u2net_checkpoint": "auxiliary/u2net.onnx",
+  "u2net_source": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
+  "files": [
+    {
+      "name": "pipeline.json",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/pipeline.json",
+      "bytes": 1987,
+      "sha256": "2686b6c9b3b0a100b544d5f9dc7b3ecb15c9d98be9852d68e8731bd8dbe52a42"
+    },
+    {
+      "name": "ckpts/ss_dec_conv3d_16l8_fp16.json",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_dec_conv3d_16l8_fp16.json",
+      "bytes": 245,
+      "sha256": "646781293f1cda74720de85d1cef50a957fb4aebd9a4bd014e454e32f2330ac5"
+    },
+    {
+      "name": "ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+      "bytes": 147591972,
+      "sha256": "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a"
+    },
+    {
+      "name": "ckpts/ss_flow_img_dit_L_16l8_fp16.json",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_flow_img_dit_L_16l8_fp16.json",
+      "bytes": 385,
+      "sha256": "bf69161da7ece9a87394dd4441f0cfa6d4261696a214a8f68388c81fa9a6b5b7"
+    },
+    {
+      "name": "ckpts/ss_flow_img_dit_L_16l8_fp16.safetensors",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_flow_img_dit_L_16l8_fp16.safetensors",
+      "bytes": 1130770840,
+      "sha256": "96dc6bfd4136fd950af564dd16b4ae533c9ba6af8f26c670646b2a9f2789b1db"
+    },
+    {
+      "name": "ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.json",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.json",
+      "bytes": 372,
+      "sha256": "293900795cb69cc972d1a20a4940ee12f7e007952c2ae92d128dda91b96ac317"
+    },
+    {
+      "name": "ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.safetensors",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.safetensors",
+      "bytes": 181903412,
+      "sha256": "3e87aba94b5786407eb06d0502c1ed0885a0027a3f2b8537bfe15b0a92c01859"
+    },
+    {
+      "name": "ckpts/slat_flow_img_dit_L_64l8p2_fp16.json",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/slat_flow_img_dit_L_64l8p2_fp16.json",
+      "bytes": 442,
+      "sha256": "c0a9bd57227f55cf75ff02562c27bb05c50174f06955f56a79dea2982fd7a8f9"
+    },
+    {
+      "name": "ckpts/slat_flow_img_dit_L_64l8p2_fp16.safetensors",
+      "path": "trellis1/cache/huggingface/models--microsoft--TRELLIS-image-large/snapshots/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/slat_flow_img_dit_L_64l8p2_fp16.safetensors",
+      "bytes": 1203755136,
+      "sha256": "693fb2a58ad497bd222007301eeec49d14d60f8c12d2f2f00c221fa747b4c66c"
+    },
+    {
+      "name": "DINOv2",
+      "path": "auxiliary/dinov2_vitl14_reg4_pretrain.pth",
+      "bytes": 1217607321,
+      "sha256": "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51"
+    },
+    {
+      "name": "U2Net",
+      "path": "auxiliary/u2net.onnx",
+      "bytes": 175997641,
+      "sha256": "8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491"
+    }
+  ]
+}

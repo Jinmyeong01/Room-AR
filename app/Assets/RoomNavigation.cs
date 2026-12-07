@@ -35,7 +35,7 @@ public partial class RoomPrototype
         backAction.Dispose(); backAction = null;
         Input.backButtonLeavesApp = originalBackButtonLeavesApp;
     }
-    void HandleBack() => Back();
+    void HandleBack() { if (!CancelPreviewOnBack()) Back(); }
 
     void LeaveHome()
     {
@@ -65,6 +65,7 @@ public partial class RoomPrototype
     void ShowScreen(int next)
     {
         EndPreviewGesture();
+        if (next == 3 && screen != 3) { top = false; orbitMode = false; }
         if (next == 2 || next == 11) SelectRoomInput("plan");
         if (next >= 14 && next <= 16) SelectRoomInput("manual");
         if (next < 6 || next > 8) { ar?.End(); if (screenCamera != null) screenCamera.enabled = true; }
@@ -163,13 +164,25 @@ public partial class RoomPrototype
         dirty = true;
     }
 
-    void EditRoomSetup() => Go(data.roomInput == "plan" ? 11 : 14);
+    void EditRoomSetup() => Go(HasAnalyzedPlan ? 2 : data.roomInput == "plan" ? 11 : 14);
+
+    void ResetPlanPreviewOnEntry()
+    {
+        EndPreviewGesture();
+        ResetPreviewFraming();
+        top = false;
+    }
 
     void FinishManualRoom()
     {
         top = false;
         previewZoom = 1;
         previewPan = Vector3.zero;
+        GoToPlacementAfterSetup();
+    }
+
+    void GoToPlacementAfterSetup()
+    {
         int editor = screenHistory.LastIndexOf(4);
         if (editor >= 0) {
             screenHistory.RemoveRange(editor, screenHistory.Count - editor);

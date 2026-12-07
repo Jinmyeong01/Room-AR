@@ -73,7 +73,7 @@ public partial class RoomPrototype
         singleFurnitureYaw = 0;
         Go(6);
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-        ar.Begin(data.w, data.d, ManualARBoundary());
+        ar.Begin(data.w, data.d, ManualARBoundary(), singleFurnitureAR);
 #endif
     }
     void ARChanged()
@@ -141,7 +141,7 @@ public partial class RoomPrototype
             if (ar.PermissionDenied) Action(body, "앱 설정 열기", () => ar.OpenSettings(), "secondary");
             arMain = Action(footer, ar.Busy ? "카메라 준비 중…" : "카메라 다시 시작", () => {
                 if (ar.Busy) return;
-                ar.Begin(data.w, data.d, ManualARBoundary());
+                ar.Begin(data.w, data.d, ManualARBoundary(), singleFurnitureAR);
             }, "primary");
             arMain.SetEnabled(!ar.Busy);
 #endif
@@ -161,14 +161,16 @@ public partial class RoomPrototype
             Label(body, ar.IsRehearsal ? "가상 바닥의 모서리와 깊이 방향을 확인하세요" : "바닥을 천천히 비춰 주세요", "scan-instruction"); if (!ar.Tracking) Text(ar.Status);
             arMain = Action(footer, "기준점 맞추기", () => { if (ar.Tracking && ar.FloorCount > 0) { ar.ResetAlignment(); Go(7); } }, "primary");
         } else if (screen == 7) {
-            Label(body, ar.Aligned ? "방 외곽을 확인하세요" : ar.HasCorner ? "2. 깊이 방향 벽 지정" : "1. 기준 모서리 지정", "section-title");
+            Label(body, ar.Aligned ? "방 외곽을 확인하세요" : ar.NeedsFloorReference ? "바닥 높이 확인" : ar.HasCorner ? "깊이 방향 벽 지정" : "기준 모서리 지정", "section-title");
             Text(ar.Status);
-            if (!ar.HasCorner) Label(body, ar.IsRehearsal ? "가상 바닥을 클릭하거나 주황색 점을 기준 모서리로 선택하세요." : "평면도에서 가장 아래쪽 벽의 왼쪽 끝을 찾아, 실제 방의 같은 모서리 바닥에 + 표시를 맞추세요.", "meta");
+            if (ar.NeedsFloorReference) Label(body, "침대 옆 통로나 문 앞처럼 바닥재가 보이는 곳에 + 표시를 맞춘 뒤 높이를 확인하세요.", "meta");
+            else if (!ar.HasCorner) Label(body, ar.IsRehearsal ? "가상 바닥을 클릭하거나 주황색 점을 기준 모서리로 선택하세요." : "평면도에서 가장 아래쪽 벽의 왼쪽 끝을 찾아, 실제 방의 같은 모서리 바닥에 + 표시를 맞추세요.", "meta");
             else if (!ar.Aligned) Label(body, "첫 점에서 평면도의 위쪽 방향으로 30cm 이상 떨어진 바닥을 지정하세요.", "meta");
-            if (ar.HasCorner) Action(body, "기준점 다시 지정", () => ar.ResetAlignment(), "text-action");
+            if (!ar.NeedsFloorReference && (ar.HasCorner || !ar.IsRehearsal)) Action(body, ar.IsRehearsal ? "기준점 다시 지정" : "바닥부터 다시 맞추기", () => ar.ResetAlignment(), "text-action");
             Action(body, "방 치수 수정", EditRoomSetup, "text-action");
-            arMain = Action(footer, ar.Aligned ? "외곽 확인 · 가구 표시" : ar.HasCorner ? "깊이 방향 벽 지정" : "기준 모서리 지정", () => {
+            arMain = Action(footer, ar.Aligned ? "외곽 확인 · 가구 표시" : ar.NeedsFloorReference ? "이곳을 바닥으로 확인" : ar.HasCorner ? "깊이 방향 벽 지정" : "기준 모서리 지정", () => {
                 if (ar.Aligned) { if (ARCanEdit) Go(8); }
+                else if (ar.NeedsFloorReference) ar.ConfirmFloorReference();
                 else if (ar.HasCorner) ar.ChooseDirection();
                 else ar.ChooseCorner();
             }, "primary");
@@ -273,7 +275,7 @@ public partial class RoomPrototype
         else if (arReadout != null && screen == 8 && ARCanEdit)
             arReadout.text = arDragIssue ?? (arDraggedItem != null ? arDraggedItem.name + " 이동 중" : "가구를 눌러 선택하고 끌어 옮기세요.");
         else if (arReadout != null && ar.IsRehearsal) arReadout.text = ar.HasTarget ? "가상 바닥 · 주황색 점이 선택한 위치입니다" : "가상 바닥 안을 클릭하세요";
-        else if (arReadout != null) arReadout.text = (ar.Tracking ? "추적 중" : "추적 준비 · 재인식 필요") + $" · 바닥 {ar.FloorCount} · 벽 {ar.WallCount}\n" + (ar.HasTarget ? "지정 가능한 바닥" : "+ 표시를 인식한 바닥에 맞추세요");
+        else if (arReadout != null) arReadout.text = (ar.Tracking ? "추적 중" : "추적 준비 · 재인식 필요") + $" · 바닥 후보 {ar.FloorCount} · 벽 {ar.WallCount}\n" + (ar.HasTarget ? (ar.NeedsFloorReference ? "+ 아래에 실제 바닥재가 보이는지 확인하세요" : "지정 가능한 바닥") : "가구 옆에 보이는 바닥을 비춰 주세요");
         if (arMain != null && ARLive) arMain.SetEnabled(!ar.Busy && (ShowingSingleFurniture ? ar.Tracking && ar.HasTarget : screen == 6 ? ar.Tracking && ar.FloorCount > 0 : screen == 7 ? ar.Aligned ? ARCanEdit : ar.Tracking && ar.HasTarget : ARCanEdit));
         arEditControls?.SetEnabled(ARCanEdit);
         if (screenCamera != null) screenCamera.enabled = !ARLive || ar.IsRehearsal;

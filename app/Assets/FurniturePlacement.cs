@@ -83,8 +83,9 @@ public partial class RoomPrototype
         return true;
     }
 
-    void AddPlacedFurniture(FurnitureData item)
+    void AddPlacedFurniture(FurnitureData item, bool keepCatalogOpen = false)
     {
+        EndPreviewGesture();
         var preferred = new Vector2(data.w, data.d) * .5f;
         if (!TryFindFreePlacement(item, preferred, out var position)) {
             PlacementNotice("가구를 놓을 빈자리를 찾지 못했습니다. 기존 가구를 옮기거나 방 크기를 확인해 주세요.");
@@ -95,7 +96,11 @@ public partial class RoomPrototype
         data.furniture.Add(item);
         selected = data.furniture.Count - 1;
         dirty = true;
-        Go(4);
+        if (keepCatalogOpen) {
+            Rebuild();
+            message = "";
+            UpdateCatalogSelection();
+        } else Go(4);
     }
 
     internal bool TryFindFreePlacement(FurnitureData item, Vector2 preferred, out Vector2 position)

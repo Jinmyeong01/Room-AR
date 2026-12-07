@@ -18,7 +18,7 @@ print "Mac 데모를 빌드하는 중입니다. 기록: $dest/build.log"
 bundle="$dest/Room-AR-Demo.app"
 simulation="$bundle/Contents/PlugIns/XRSimulationSubsystem.bundle"
 # Some AR Foundation builds ship a Mac simulation binary whose embedded signature fails strict validation.
-if [[ -f "$simulation" ]] && ! /usr/bin/codesign --verify --all-architectures --strict "$simulation" 2>/dev/null; then
+if [[ -e "$simulation" ]] && ! /usr/bin/codesign --verify --all-architectures --deep --strict "$bundle" 2>/dev/null; then
   /usr/bin/codesign --force --sign - --timestamp=none "$simulation"
   /usr/bin/codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements "$bundle"
 fi

@@ -27,3 +27,10 @@ def checked_mesh(raw):
     if any(i >= vertices for (i,) in struct.iter_unpack("<I", memoryview(raw)[end:])):
         raise ValueError("Invalid triangle index")
     return hashlib.sha256(raw).hexdigest()
+
+
+def bounds_mm(raw):
+    """Width, depth, height of a validated Y-up RMV1 in metres, rounded to mm."""
+    count = struct.unpack_from("<I", raw, 4)[0]
+    spans = list(zip(*struct.iter_unpack("<fff", memoryview(raw)[12:12+12*count])))
+    return [max(1, round(1000*(max(spans[i])-min(spans[i])))) for i in (0, 2, 1)]

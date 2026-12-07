@@ -2,7 +2,6 @@
 import argparse
 import base64
 from functools import partial
-from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 import secrets
@@ -14,11 +13,12 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from registry import Handler
-from registry_store import Registry
+from registry import Handler, make_server
 
 ASSETS = Path(__file__).parent / "demo_assets"
-DESK = next(x for x in json.loads((ASSETS / "products.json").read_text())["products"] if x["file"] == "DESK-001.bytes")
+PRODUCTS = json.loads((ASSETS / "products.json").read_text())["products"]
+DESK = next(x for x in PRODUCTS if x["file"] == "DESK-001.bytes")
+CHAIR = next(x for x in PRODUCTS if x["file"] == "CHAIR-003.bytes")
 
 def check_api(base, token):
     def req(method, path, data=None, seller=False, code=200, binary=False):
@@ -71,19 +71,53 @@ check($('name').value.includes('LINNMON')&&$('option').value.length>0&&$('depthM
 check($('measurementSource').value==='snapshot','sample dimension provenance');
 $('unit').value='cm';$('unit').dispatchEvent(new Event('change'));
 check($('widthMm').value==='100'&&$('depthMm').value==='60'&&$('heightMm').value==='74','unit conversion preserves measured size');
-hit('save');await until(()=>!$('sample').disabled);
-const resolve=()=>fetch('/api/products/resolve?url='+encodeURIComponent($('source').value)).then(r=>r.json());
-check((await resolve()).status==='unregistered','draft hidden from buyer');
-hit('sample');await until(()=>!$('approve').disabled);
+const source=CHAIR_SOURCE;
+const auth={Authorization:'Bearer '+TOKEN};
+const resolve=()=>fetch('/api/products/resolve?url='+encodeURIComponent(source)).then(r=>r.json());
+const drafts=()=>fetch('/api/seller/drafts',{headers:auth}).then(r=>r.json());
+$('source').value=source;$('source').dispatchEvent(new Event('change'));hit('inspect');
+await until(()=>$('type').value==='의자' && $('widthMm').value==='520');
+$('unit').value='cm';$('unit').dispatchEvent(new Event('change'));
+$('seatMm').value='100';hit('save');
+await until(()=>$('msg').classList.contains('err'));
+check(!(await drafts()).drafts.length && !$('fields').disabled,'impossible seat height is rejected before saving');
+$('seatMm').value='44.5';$('seatWidthMm').value='';$('seatDepthMm').value='';
+$('measurementSource').value='seller';
+hit('save');await until(()=>$('fields').disabled);
+const draft=(await drafts()).drafts.find(row=>row.source===source && row.seatMm===445);
+check(draft && !draft.seatDepthMm,'seller persists the measured seat height only in millimetres');
+check((await resolve()).status==='unregistered' && $('approve').disabled,'new submission stays private');
+hit('reset');await until(()=>!$('fields').disabled);hit('refresh');
+await until(()=>$('drafts').querySelector('li button'));
+const record=Array.from($('drafts').children).find(li=>li.textContent.includes(draft.name));
+record.querySelector('button').click();await until(()=>d.activeElement===$('checkModel'));
+check($('fields').disabled && $('seatMm').value==='445','opening the saved draft restores the seat height');
+check($('seatWidthMm').value==='' && $('unit').value==='mm','reopened option keeps the measured seat height and empty optional width');
+hit('checkModel');await until(()=>$('msg').textContent.includes('아직 첨부된 모델이 없습니다'));
+check($('approve').disabled && $('preview').hidden,'status refresh keeps approval disabled while waiting');
+const prepared=await fetch('/qa-chair-mesh').then(r=>r.arrayBuffer());
+const attached=await fetch('/api/seller/drafts/'+draft.id+'/mesh',{method:'PUT',headers:{...auth,'Content-Type':'application/octet-stream'},body:prepared});
+const first=(await attached.json()).visualMeshSha256;
+check(attached.ok && first && (await resolve()).status==='unregistered','developer attaches a private review model');
+await until(()=>!$('approve').disabled && !$('preview').hidden);
+check(!d.hidden,'open seller page discovers the new model automatically');
 const canvas=$('preview'),ctx=canvas.getContext('2d');
 const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
 let opaque=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i])opaque++;
 check(opaque>500,'canvas renders reviewed geometry');
 const picture=canvas.toDataURL('image/png').split(',')[1];
+const revision=prepared.slice(0), vertex=new DataView(revision);
+vertex.setFloat32(12,vertex.getFloat32(12,true)+0.001,true);
+const updated=await fetch('/api/seller/drafts/'+draft.id+'/mesh',{method:'PUT',headers:{...auth,'Content-Type':'application/octet-stream','X-Expected-Mesh':first},body:revision});
+const replacement=(await updated.json()).visualMeshSha256;
+check(updated.ok && replacement!==first,'developer replaces the reviewed revision');
+hit('approve');await until(()=>$('msg').textContent.includes('모델이 교체됐습니다'));
+check((await resolve()).status==='unregistered' && !$('approve').disabled,'stale approval keeps the model private and requests review again');
 hit('approve');await until(()=>$('msg').textContent.includes('공개했습니다'));
-const products=(await resolve()).products;check(products.length===1&&products[0].option===$('option').value,'buyer can resolve approved option');
+const products=(await resolve()).products;
+check(products.length===1 && products[0].option===draft.option && products[0].seatMm===445 && products[0].visualMeshSha256===replacement,'buyer immediately resolves approved option and measured seat height');
 const mesh=await fetch(products[0].meshUrl).then(r=>r.arrayBuffer());
-check(new DataView(mesh).getUint32(0,true)===0x31564d52,'buyer downloads published RMV1');
+check(mesh.byteLength===prepared.byteLength && new DataView(mesh).getUint32(0,true)===0x31564d52,'buyer downloads published RMV1');
 await result({checks,picture,pass:true});
 }catch(e){await result({checks,error:String(e),pass:false});}});
 </script>"""
@@ -94,7 +128,9 @@ def run(endpoint_kind, token, tmp, chrome, out):
     class TestHandler(Handler):
         def _route(self):
             if self.path=="/qa":
-                self._send(200,'text/html; charset=utf-8',PAGE.replace('TOKEN',json.dumps(token)).encode());return
+                self._send(200,'text/html; charset=utf-8',PAGE.replace('TOKEN',json.dumps(token)).replace('CHAIR_SOURCE',json.dumps(CHAIR['source'])).encode());return
+            if self.path=="/qa-chair-mesh" and self.command=="GET":
+                self._send(200,'application/octet-stream',(ASSETS/CHAIR["file"]).read_bytes());return
             if self.path=="/qa-result" and self.command=="POST":
                 n=int(self.headers["Content-Length"]); assert 0<n<2_000_000
                 browser_result.update(json.loads(self.rfile.read(n))); self._json({"ok":True}); completed.set();return
@@ -102,8 +138,8 @@ def run(endpoint_kind, token, tmp, chrome, out):
         def end_headers(self):
             self.send_header("Content-Security-Policy","img-src 'self' data:") # keep smoke tests offline
             super().end_headers()
-    handler=partial(TestHandler,store=Registry(tmp/(endpoint_kind+".sqlite3")),seller_token=token)
-    with ThreadingHTTPServer(('127.0.0.1',0),handler) as server:
+    with make_server('127.0.0.1',0,tmp/(endpoint_kind+".sqlite3"),token) as server:
+        server.RequestHandlerClass=partial(TestHandler,store=server.generations.store,seller_token=token)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         base=f"http://127.0.0.1:{server.server_port}"
         try:

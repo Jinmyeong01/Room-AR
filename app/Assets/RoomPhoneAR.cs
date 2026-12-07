@@ -57,6 +57,7 @@ public partial class RoomPrototype
                     name = item.name, widthMm = Mathf.RoundToInt(item.w * 1000),
                     depthMm = Mathf.RoundToInt(item.d * 1000), heightMm = Mathf.RoundToInt(item.h * 1000),
                     modelCredit = PlacedProduct(item)?.modelCredit,
+                    appearance = PhoneColors.ForProduct(PlacedProduct(item)),
                     meshBase64 = Convert.ToBase64String(PhoneMesh(item))
                 };
                 string json = JsonUtility.ToJson(request);
@@ -79,24 +80,35 @@ public partial class RoomPrototype
                     qr.filterMode = FilterMode.Point; picture.image = qr;
                     picture.style.display = DisplayStyle.Flex; note.text = text;
                 }
-                string wifiHint = reply.usbOnly ? "Mac의 Wi-Fi 주소가 없습니다. Android USB 포트 전달을 설정해 연결하거나 Wi-Fi를 연결한 뒤 다시 열어 주세요."
-                    : "이 Mac과 같은 Wi-Fi에서 휴대폰 카메라로 QR을 스캔하세요. " +
-                      (layout ? "가구 배치 전체를 실제 크기로 표시합니다." : "가구 한 개를 실제 크기로 표시합니다.");
+                string wifiHint = "이 Mac과 같은 Wi-Fi에서 휴대폰 카메라로 QR을 스캔하세요. " +
+                    (layout ? "가구 배치 전체를 실제 크기로 표시합니다." : "가구 한 개를 실제 크기로 표시합니다.");
                 if (layout && count > 1 && !(request is PhoneLayoutRequest))
                     wifiHint += " 이 배치는 크기가 커서 가구를 묶음으로 다룹니다.";
-                await ShowQR("/qr.png", wifiHint);
-                Action(links, "휴대폰 링크 복사", () => { GUIUtility.systemCopyBuffer = reply.url; note.text = "휴대폰에서 열 수 있는 주소를 복사했습니다."; }, "secondary");
+                bool usbMode = false;
+                if (reply.usbOnly)
+                    note.text = "휴대폰에서 접속할 Mac의 Wi-Fi 주소를 찾지 못했습니다. 두 기기를 같은 Wi-Fi에 연결하고 다시 확인하세요.";
+                else
+                    await ShowQR("/qr.png", wifiHint);
+                var copy = Action(links, "휴대폰 링크 복사", () => {
+                    GUIUtility.systemCopyBuffer = usbMode ? reply.androidUsbUrl : reply.url;
+                    note.text = usbMode ? "Android USB용 주소를 복사했습니다." : "같은 Wi-Fi에서 열 수 있는 주소를 복사했습니다.";
+                }, "secondary");
+                if (reply.usbOnly) copy.style.display = DisplayStyle.None;
+                Action(links, "Wi-Fi 연결 다시 확인", Draw, "secondary");
                 var usb = new Foldout { text = "Android USB 연결", value = false }; links.Add(usb);
                 Label(usb, "Android에서 Chrome 포트 전달을 설정하면 USB로도 카메라 AR을 열 수 있습니다. Mac과 휴대폰의 포트는 " + landing.Port + "입니다.", "meta");
-                bool usbMode = false;
                 var change = new Button(); change.text = "Android USB용 QR 표시"; usb.Add(change);
                 change.clicked += async () => {
                     change.SetEnabled(false);
                     try {
-                        usbMode = !usbMode;
-                        await ShowQR(usbMode ? "/usb-qr.png" : "/qr.png", usbMode
+                        bool showUsb = !usbMode;
+                        await ShowQR(showUsb ? "/usb-qr.png" : "/qr.png", showUsb
                             ? "Android의 USB 포트 전달을 설정한 뒤 이 QR을 스캔하세요." : wifiHint);
+                        usbMode = showUsb;
+                        copy.text = usbMode ? "Android USB 링크 복사" : "휴대폰 링크 복사";
+                        copy.style.display = DisplayStyle.Flex;
                         change.text = usbMode ? "Wi-Fi QR 다시 표시" : "Android USB용 QR 표시";
+                        if (reply.usbOnly) change.style.display = DisplayStyle.None;
                     } catch (OperationCanceledException) { }
                     catch (Exception ex) { if (!token.IsCancellationRequested) note.text = ex.Message; }
                     finally { if (!token.IsCancellationRequested) change.SetEnabled(true); }
@@ -117,7 +129,19 @@ public partial class RoomPrototype
 #endif
 
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
-    [Serializable] class PhoneSubmission { public string name, meshBase64, modelCredit; public int widthMm, depthMm, heightMm; }
+    [Serializable] class PhoneSubmission { public string name, meshBase64, modelCredit; public int widthMm, depthMm, heightMm; public PhoneColors appearance; }
+    [Serializable] sealed class PhoneColors {
+        public string[] palette;
+        public string faceMaterials;
+        public static PhoneColors ForProduct(CatalogItem product)
+        {
+            var entry = product == null ? null : FurnitureAppearance.ForMesh(product.visualMeshSha256);
+            return new PhoneColors {
+                palette = entry == null ? new[] { "#8c9187" } : Array.ConvertAll(entry.Colors, color => "#" + ColorUtility.ToHtmlStringRGB(color)),
+                faceMaterials = entry?.FaceMaterials == null ? "" : Convert.ToBase64String(entry.FaceMaterials)
+            };
+        }
+    }
     [Serializable] sealed class PhoneLayoutRequest : PhoneSubmission { public PhoneLayout layout; }
     [Serializable] sealed class PhoneLayout { public PhoneLayoutItem[] items; public PhoneFloor floor; }
     [Serializable] sealed class PhoneLayoutItem {
@@ -128,7 +152,7 @@ public partial class RoomPrototype
     [Serializable] struct PhonePoint { public float x, z; }
     [Serializable] struct PhoneRect { public float x, z, width, depth; }
     [Serializable] sealed class PhoneFloor { public PhonePoint[] outline; public PhoneRect[] rects; }
-    [Serializable] sealed class PhoneReply { public string url = "", error = ""; public bool usbOnly = false; }
+    [Serializable] sealed class PhoneReply { public string url = "", androidUsbUrl = "", error = ""; public bool usbOnly = false; }
     readonly SemaphoreSlim relayStart = new SemaphoreSlim(1);
     static readonly HttpClient phoneHttp = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
     { Timeout = TimeSpan.FromSeconds(30) };
@@ -202,6 +226,8 @@ public partial class RoomPrototype
         var triangles = new List<int>();
         var credits = new SortedSet<string>(StringComparer.Ordinal);
         var instances = new List<PhoneLayoutItem>();
+        var palette = new List<string>();
+        var faceSlots = new List<byte>();
         int count = 0;
         for (int i = 0; i < data.furniture.Count; i++) {
             var item = data.furniture[i];
@@ -214,7 +240,24 @@ public partial class RoomPrototype
             if (product?.HasVisualMesh == true && model.Find("Visual mesh") == null)
                 throw new InvalidDataException(item.name + "의 3D 모델을 불러오지 못했습니다.");
             int first = triangles.Count / 3;
-            AppendPhoneModel(model, world, vertices, triangles);
+            var appearance = product == null ? null : FurnitureAppearance.ForMesh(product.visualMeshSha256);
+            if (appearance != null && appearance.FaceMaterials != null) {
+                // The Unity renderer can regroup faces by material. Use source face order for the wire palette.
+                AppendOriginalPhoneMesh(product, model.Find("Visual mesh"), world, vertices, triangles);
+            } else {
+                AppendPhoneModel(model, world, vertices, triangles);
+            }
+            var colors = PhoneColors.ForProduct(product).palette;
+            var remap = Array.ConvertAll(colors, color => {
+                int slot = palette.IndexOf(color);
+                if (slot < 0) { slot = palette.Count; palette.Add(color); }
+                return checked((byte)slot);
+            });
+            int faces = triangles.Count / 3 - first;
+            var materialIds = appearance?.FaceMaterials;
+            if (materialIds != null && materialIds.Length != faces)
+                throw new InvalidDataException(item.name + "의 부위별 색 정보와 메시가 다릅니다.");
+            for (int face = 0; face < faces; face++) faceSlots.Add(remap[materialIds == null ? 0 : materialIds[face]]);
             instances.Add(new PhoneLayoutItem {
                 name = item.name, x = item.x, z = item.z, yaw = Mathf.Repeat(item.yaw, 360),
                 width = item.w, depth = item.d, firstTriangle = first, triangleCount = triangles.Count / 3 - first
@@ -238,6 +281,8 @@ public partial class RoomPrototype
                 payload = new PhoneLayoutRequest { layout = new PhoneLayout { items = instances.ToArray(), floor = floor } };
             }
         }
+        payload.appearance = new PhoneColors { palette = palette.ToArray(),
+            faceMaterials = palette.Count == 1 ? "" : Convert.ToBase64String(faceSlots.ToArray()) };
         payload.name = $"가구 배치 · {count}개";
         payload.modelCredit = string.Join(" | ", credits);
         payload.widthMm = Mathf.RoundToInt(size.x * 1000);
@@ -263,6 +308,22 @@ public partial class RoomPrototype
         var outline = ManualARBoundary() ?? new[] { Vector2.zero, new Vector2(data.w, 0), new Vector2(data.w, data.d), new Vector2(0, data.d) };
         if (outline.Length > 256) return null;
         return new PhoneFloor { outline = Array.ConvertAll(outline, p => new PhonePoint { x = p.x - pivot.x, z = p.y - pivot.z }) };
+    }
+
+    static void AppendOriginalPhoneMesh(CatalogItem product, Transform part, Transform frame, List<Vector3> vertices, List<int> triangles)
+    {
+        var source = VisualMeshBinary.Read(FurnitureVisualMeshes.ReadSource(product));
+        if (source.VertexCount > 500000 - vertices.Count || source.Indices.Length > 3000000 - triangles.Count)
+            throw new InvalidDataException("휴대폰 AR로 보낼 모델이 너무 큽니다.");
+        var coords = source.Coordinates;
+        Vector3 Point(int i) => new Vector3(coords[i*3], coords[i*3+1], coords[i*3+2]);
+        var bounds = new Bounds(Point(0), Vector3.zero);
+        for (int i = 1; i < source.VertexCount; i++) bounds.Encapsulate(Point(i));
+        var pivot = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+        var relative = frame.worldToLocalMatrix * part.localToWorldMatrix;
+        int first = vertices.Count;
+        for (int i = 0; i < source.VertexCount; i++) vertices.Add(relative.MultiplyPoint3x4(Point(i) - pivot));
+        foreach (int i in source.Indices) triangles.Add(first + i);
     }
 
     static void AppendPhoneModel(Transform model, Transform frame, List<Vector3> vertices, List<int> triangles)

@@ -14,6 +14,8 @@ from pathlib import Path
 import re
 import secrets
 import socket
+from socketserver import TCPServer
+import struct
 import subprocess
 import sys
 import threading
@@ -22,7 +24,8 @@ from urllib.parse import quote, urlsplit
 
 from phone_layout import MAX_DETAILS, checked_handoff_layout
 from phone_qr import qr_png
-from quicklook import package_mesh
+from phone_materials import appearance
+from quicklook import floor_marker_package, package_mesh, package_glb
 from rmv1 import MAX_MESH, checked_mesh
 
 LIFETIME = 3600
@@ -37,7 +40,10 @@ def usable_ip(value):
         ip = ipaddress.IPv4Address(value)
     except (ipaddress.AddressValueError, TypeError):
         return False
-    return not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved)
+    # CLAT presents 192.0.0.0/29 to IPv4 apps on IPv6-only Wi-Fi. Another
+    # device cannot reach this translator by scanning an IPv4 QR.
+    return not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved
+                or ip in ipaddress.IPv4Network('192.0.0.0/29'))
 
 
 def mac_output(command):
@@ -48,20 +54,33 @@ def mac_output(command):
         return ''
 
 
+def mac_lan_addresses():
+    ports = mac_output(['/usr/sbin/networksetup', '-listallhardwareports'])
+    wifi = re.findall(r'Hardware Port: (?:Wi-Fi|AirPort)\s+Device: (\w+)', ports)
+    addresses = []
+    for block in re.split(r'\n(?=\S)', mac_output(['/sbin/ifconfig', '-a'])):
+        interface = re.match(r'(en\d+|bridge100):', block)
+        if not interface or 'status: inactive' in block:
+            continue
+        name = interface[1]
+        for line in block.splitlines():
+            fields = line.split()
+            if fields[:1] == ['inet'] and usable_ip(fields[1]):
+                addresses.append((name, ipaddress.IPv4Interface(fields[1]), False))
+            elif (fields[:1] == ['inet6'] and 'prefixlen' in fields
+                  and not {'clat46', 'deprecated', 'detached', 'duplicated', 'tentative'}.intersection(fields)):
+                ip = ipaddress.IPv6Address(fields[1].split('%')[0])
+                if ip in ipaddress.IPv6Network('2000::/3') or ip in ipaddress.IPv6Network('fc00::/7'):
+                    prefix = max(64, int(fields[fields.index('prefixlen') + 1]))
+                    addresses.append((name, ipaddress.IPv6Interface((ip, prefix)), 'temporary' in fields))
+    # Prefer a stable address on Wi-Fi to other hardware interfaces and VPN routes.
+    addresses.sort(key=lambda entry: (entry[0] not in wifi, entry[2], entry[0]))
+    return addresses
+
+
 def lan_ip():
-    # Prefer Wi-Fi (including Macs with a VPN or tethering route). No external network probe.
     if sys.platform == 'darwin':
-        ports = mac_output(['/usr/sbin/networksetup', '-listallhardwareports'])
-        wifi = re.findall(r'Hardware Port: (?:Wi-Fi|AirPort)\s+Device: (\w+)', ports)
-        for interface in dict.fromkeys(wifi + ['en0', 'en1', 'en2']):
-            ip = mac_output(['/usr/sbin/ipconfig', 'getifaddr', interface])
-            if usable_ip(ip):
-                return ip
-            # Some noninteractive launches cannot access SystemConfiguration.
-            interface_info = mac_output(['/sbin/ifconfig', interface])
-            match = re.search(r'\binet (\d+\.\d+\.\d+\.\d+)', interface_info)
-            if match and usable_ip(match[1]):
-                return match[1]
+        return next((str(addr.ip) for _, addr, _ in mac_lan_addresses() if addr.version == 4), None)
     # Ask the kernel which source IP it would use on the local network. No datagram is sent.
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -105,6 +124,8 @@ def current_phone_origin(server, connection=None):
         local = connection.getsockname()
         if isinstance(local, tuple) and usable_ip(local[0]):
             return phone_origin(local[0], port)
+    if host == '0.0.0.0' and isinstance(server, PhoneRelayServer) and sys.platform == 'darwin':
+        return server.wifi_origin(mac_lan_addresses())
     return phone_origin(host, port)
 
 
@@ -124,6 +145,9 @@ class Session:
     model_credit: str = ""
     layout: dict = None
     metadata_bytes: int = 0
+    colors: dict = None
+    glb: bytes = b''
+    marker_package: bytes = b''
 
 
 class Handoffs:
@@ -136,7 +160,7 @@ class Handoffs:
 
     def _remove_first(self):
         _, old = self.entries.popitem(last=False)
-        self.used -= len(old.package) + len(old.mesh) + old.metadata_bytes
+        self.used -= len(old.package) + len(old.glb) + len(old.mesh) + old.metadata_bytes + len(old.marker_package)
 
     def _purge(self):
         while self.entries and next(iter(self.entries.values())).expires <= self.clock():
@@ -165,15 +189,19 @@ class Handoffs:
             except (ValueError, binascii.Error):
                 raise PhoneError(400, '가구 메시를 읽지 못했습니다.') from None
             checked_mesh(raw)
+            colors = appearance(raw, struct.unpack_from("<I", raw, 8)[0], data.get("appearance"))
             layout = checked_handoff_layout(data.get('layout'), raw)
             # Track metadata in the same bounded, expiring local session as the mesh.
             metadata_bytes = len(json.dumps(layout, ensure_ascii=False).encode()) if layout else 0
+            if colors:
+                metadata_bytes += len(json.dumps(colors).encode())
             if metadata_bytes + len(credit.encode()) + len(name.encode()) + 256 > MAX_DETAILS:
                 raise PhoneError(413, '개별 가구 편집 정보가 너무 큽니다.')
-            package = package_mesh(raw, *dims, model_credit=credit)
+            package = package_mesh(raw, *dims, model_credit=credit, colors=colors)
+            glb = package_glb(raw, *dims, model_credit=credit, colors=colors)
         finally:
             self.converter.release()
-        storage_size = len(raw) + len(package) + metadata_bytes
+        storage_size = len(raw) + len(package) + len(glb) + metadata_bytes
         if storage_size > CAPACITY:
             raise PhoneError(413, 'AR로 전송할 가구 모델이 너무 큽니다.')
         with self.lock:
@@ -181,7 +209,7 @@ class Handoffs:
             while self.entries and (self.used + storage_size > CAPACITY or len(self.entries) >= 128):
                 self._remove_first()
             token = secrets.token_urlsafe(24)
-            self.entries[token] = Session(name.strip(), dims, package, raw, self.clock() + LIFETIME, credit, layout, metadata_bytes)
+            self.entries[token] = Session(name.strip(), dims, package, raw, self.clock() + LIFETIME, credit, layout, metadata_bytes, colors, glb)
             self.used += storage_size
         return token
 
@@ -191,6 +219,20 @@ class Handoffs:
             if token not in self.entries:
                 raise PhoneError(404, '연결이 만료되었습니다. Mac에서 가구를 다시 선택해 주세요.')
             return self.entries[token]
+
+    def for_floor_marker(self, token):
+        session = self.get(token)
+        if not session.layout:
+            raise PhoneError(404, '바닥 기준표는 배치 전체 AR에서 사용할 수 있습니다.')
+        with self.lock:
+            if session.marker_package:
+                return session.marker_package
+            package = floor_marker_package(session.package, session.dims[1])
+            # Quick Look can request several byte ranges for the same archive.
+            if token in self.entries and len(package) <= CAPACITY - self.used:
+                session.marker_package = package
+                self.used += len(package)
+            return package
 
 
 def android_links(token, origin):
@@ -233,25 +275,31 @@ def ar_page(session, token, origin):
     android_help = ''
     edit_note = ''
     if session.layout:
-        ios_label = 'Safari에서 배치 전체 보기'
-        iphone_hint = 'Safari 미리보기에서는 배치 전체를 함께 움직일 수 있습니다.'
+        ios_label = 'Safari에서 배치 전체 AR 보기'
+        iphone_hint = '먼저 침대 옆 통로나 문 앞처럼 바닥재가 드러난 곳을 비추세요. 침대 높이에 놓였다면 미리보기를 닫고 바닥부터 다시 비춰 주세요.'
+        ios_app = (f'<details><summary>침대나 소파 위에 배치될 때</summary>'
+                   f'<p><a class="secondary" href="/ar/{token}/floor-card.html">바닥 기준표 인쇄</a></p>'
+                   '<p>가로 16 cm로 인쇄한 기준표를 가구 앞 맨바닥에 놓고 화살표를 배치 방향으로 맞추세요. '
+                   '아래 버튼을 누르고 AR에서 기준표 전체를 비추세요. 가구 다리가 바닥에 닿는지 확인하세요. 기존 가구와 같은 자리에 놓으면 두 가구가 겹쳐 보일 수 있습니다.</p>'
+                   f'<a rel="ar" class="secondary" aria-label="기준표로 배치 보기" href="/ar/{token}/floor.usdz#allowsContentScaling=0">'
+                   f'<img alt="" src="/ar/{token}/floor-card.png"></a></details>')
         if origin:
             address = origin + '/ar/' + token
             deep_link = 'roomar-layout://open?url=' + quote(address, safe='')
-            ios_app = (f'<a href="{html.escape(deep_link, quote=True)}">iPhone 앱에서 가구 옮기기</a>'
-                       '<p>실제 바닥에 배치를 놓고 가구 하나를 선택해 옮기세요.</p>'
-                       '<details><summary>처음 사용하는 iPhone</summary>'
-                       '<p>Mac의 Xcode에서 프로젝트에 포함된 iPhone용 Room-AR 배치 앱을 한 번 설치하세요. '
-                       '이 페이지로 돌아와 위 버튼을 누르거나 앱에 아래 주소를 붙여 넣으세요.</p>'
+            ios_app += ('<details><summary>iPhone에서 가구 하나씩 옮기기</summary>'
+                       '<p>개별 이동에는 Room-AR 배치 앱이 필요합니다. 처음이라면 Mac의 Xcode에서 '
+                       '프로젝트에 포함된 iPhone 앱을 설치한 뒤 이 페이지로 돌아오세요.</p>'
+                       f'<a class="secondary" href="{html.escape(deep_link, quote=True)}">설치한 Room-AR 앱 열기</a>'
+                       '<p>앱에서 주소 입력을 요청하면 아래 주소를 복사하세요.</p>'
                        f'<code>{html.escape(address)}</code></details>')
         android_help = '<p>배치를 바닥에 놓은 뒤 <b>편집 대상</b>에서 가구를 고르세요. <b>위치 옮기기</b>를 누르고 바닥을 비춘 뒤 <b>여기에 놓기</b>로 확정하세요.</p>'
         edit_note = '<p><small>휴대폰에서 옮긴 위치는 이번 AR 보기에만 적용됩니다.</small></p>'
     return f'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{name} · Room-AR</title><style>
-*{{box-sizing:border-box}}body{{margin:0;color:#15372d;background:#f3f6ef;font:17px/1.6 system-ui,sans-serif}}main{{max-width:32rem;margin:12vh auto;padding:24px}}h1{{font-size:2.2rem;line-height:1.17;overflow-wrap:anywhere}}p{{margin:15px 0}}a{{display:flex;align-items:center;justify-content:center;gap:12px;padding:16px;border-radius:12px;background:#185842;color:white;text-decoration:none;font-weight:700}}#start::after{{content:attr(aria-label)}}#android{{margin-top:10px}}a.secondary{{background:#e0eae1;color:#15372d}}details{{margin:14px 0}}summary{{cursor:pointer}}code{{user-select:all;overflow-wrap:anywhere}}a img{{width:32px;height:32px}}small{{color:#476353}}[hidden]{{display:none!important}}</style></head>
+*{{box-sizing:border-box}}body{{margin:0;color:#15372d;background:#f3f6ef;font:17px/1.6 system-ui,sans-serif}}main{{max-width:32rem;margin:12vh auto;padding:24px}}h1{{font-size:2.2rem;line-height:1.17;overflow-wrap:anywhere}}p{{margin:15px 0}}a{{display:flex;align-items:center;justify-content:center;gap:12px;padding:16px;border-radius:12px;background:#185842;color:white;text-decoration:none;font-weight:700}}a[rel="ar"]::after{{content:attr(aria-label)}}#android{{margin-top:10px}}a.secondary{{background:#e0eae1;color:#15372d}}details{{margin:14px 0}}summary{{cursor:pointer}}code{{user-select:all;overflow-wrap:anywhere}}a img{{width:32px;height:32px}}small{{color:#476353}}[hidden]{{display:none!important}}</style></head>
 <body><main><strong>Room-AR</strong><h1>{name}</h1><p>폭 {w} × 깊이 {d} × 높이 {h} mm</p>
-<div id="ios-app">{ios_app}</div>
 <a id="start" rel="ar" aria-label="{ios_label}" href="/ar/{token}/model.usdz#allowsContentScaling=0"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='none' stroke='white' stroke-width='2' d='m3 9 13-6 13 6v14l-13 6-13-6zm0 0 13 6 13-6m-13 6v14'/%3E%3C/svg%3E"></a>
+<div id="ios-app">{ios_app}</div>
 <section id="android">{android_links(token, origin)}{android_help}</section>{edit_note}
 <p id="hint">{iphone_hint}</p>
 {credit_disclosure(session.model_credit)}<small>Mac의 데모를 열어 둔 상태에서 이용해 주세요.</small></main><script>
@@ -319,17 +367,30 @@ def handle_ar(handler, path):
                        'androidUsbUrl':local_origin+'/ar/'+token+'/android', 'usbOnly':usb_only,
                        'expiresInSeconds':LIFETIME}, 201)
     else:
-        match = re.fullmatch(r'/ar/([A-Za-z0-9_-]{32})(/model\.usdz|/mesh\.rmv|/details\.json|/android|/android\.apk|/camera-demo\.apk|/qr\.png|/usb-qr\.png)?', path)
+        match = re.fullmatch(r'/ar/([A-Za-z0-9_-]{32})(/model\.usdz|/floor\.usdz|/floor-card\.(?:html|png)|/model\.glb|/mesh\.rmv|/details\.json|/android|/android\.apk|/camera-demo\.apk|/qr\.png|/usb-qr\.png)?', path)
         if not match or handler.command not in ('GET','HEAD'):
             return False
         session = handler.server.handoffs.get(match[1])
         if match[2] in ('/qr.png','/usb-qr.png'):
-            origin = current_phone_origin(handler.server, handler.connection) if match[2] == '/qr.png' else ''
-            link = (origin+'/ar/'+match[1] if origin
-                    else f'http://127.0.0.1:{handler.server.server_port}/ar/{match[1]}/android')
+            if match[2] == '/usb-qr.png':
+                link = f'http://127.0.0.1:{handler.server.server_port}/ar/{match[1]}/android'
+            else:
+                origin = current_phone_origin(handler.server, handler.connection)
+                if not origin:
+                    raise PhoneError(409, '연결 가능한 Wi-Fi 주소가 없습니다. Mac과 휴대폰의 Wi-Fi를 확인해 주세요.')
+                link = origin+'/ar/'+match[1]
             handler._send(200, 'image/png', qr_png(link))
         elif match[2] == '/model.usdz':
             serve_model(handler, session.package)
+        elif match[2] == '/floor.usdz':
+            serve_model(handler, handler.server.handoffs.for_floor_marker(match[1]))
+        elif match[2] in ('/floor-card.html', '/floor-card.png'):
+            if not session.layout:
+                raise PhoneError(404, '배치 전체 AR에서 바닥 기준표를 열어 주세요.')
+            mime = 'image/png' if match[2].endswith('.png') else 'text/html; charset=utf-8'
+            handler._send(200, mime, Path(__file__).with_name(match[2][1:]).read_bytes())
+        elif match[2] == '/model.glb':
+            handler._send(200, 'model/gltf-binary', session.glb)
         elif match[2] == '/mesh.rmv':
             handler._send(200, 'application/octet-stream', session.mesh)
         elif match[2] == '/details.json':
@@ -337,6 +398,8 @@ def handle_ar(handler, path):
             details = {'name':session.name, 'widthMm':w, 'depthMm':d, 'heightMm':h}
             if session.layout:
                 details['layout'] = session.layout
+            if session.colors:
+                details['appearance'] = session.colors
             if session.model_credit:
                 details['modelCredit'] = session.model_credit
             handler._json(details)
@@ -388,6 +451,80 @@ class StandaloneHandler(BaseHTTPRequestHandler):
     do_GET = do_HEAD = do_POST = dispatch
 
 
+class WifiIPv6Server(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+    def __init__(self, relay, interface, address):
+        self.interface = interface
+        self.address = address
+        self.handoffs = relay.handoffs
+        self.handoff_key = relay.handoff_key
+        self.phone_base_url = f'http://[{address.ip}]:{relay.server_port}'
+        # Bind only the selected physical address. The IPv4 relay still accepts
+        # Mac uploads/Android USB on the same port.
+        super().__init__((str(address.ip), relay.server_port), StandaloneHandler)
+
+    def server_bind(self):
+        # The address is already a literal. A reverse-DNS lookup of a mobile
+        # network's IPv6 may stall the upload while the Mac waits for its name.
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def verify_request(self, request, client_address):
+        peer = ipaddress.IPv6Address(client_address[0].split('%')[0])
+        if peer.is_link_local:
+            try:
+                return client_address[3] == socket.if_nametoindex(self.interface)
+            except OSError:
+                return False
+        return peer in self.address.network
+
+
+class PhoneRelayServer(ThreadingHTTPServer):
+    def __init__(self, *args):
+        self.wifi_server = None
+        self.wifi_lock = threading.Lock()
+        super().__init__(*args)
+
+    def wifi_origin(self, addresses):
+        with self.wifi_lock:
+            current = self.wifi_server
+            if current and not any(name == current.interface and addr == current.address
+                                   for name, addr, _ in addresses):
+                self.close_wifi_server()
+            # A physical Wi-Fi may be IPv6-only even when a VPN or ethernet
+            # adapter exposes IPv4. Try each interface in preference order.
+            for name in dict.fromkeys(name for name, _, _ in addresses):
+                options = [addr for interface, addr, _ in addresses if interface == name]
+                ipv4 = next((addr.ip for addr in options if addr.version == 4), None)
+                if ipv4:
+                    return phone_origin(str(ipv4), self.server_port)
+                for addr in options:
+                    if self.wifi_server and self.wifi_server.address == addr and self.wifi_server.interface == name:
+                        return self.wifi_server.phone_base_url
+                    try:
+                        server = WifiIPv6Server(self, name, addr)
+                    except OSError:
+                        continue
+                    self.close_wifi_server()
+                    self.wifi_server = server
+                    threading.Thread(target=server.serve_forever, daemon=True).start()
+                    return server.phone_base_url
+            return ''
+
+    def close_wifi_server(self):
+        if self.wifi_server:
+            self.wifi_server.shutdown()
+            self.wifi_server.server_close()
+            self.wifi_server = None
+
+    def server_close(self):
+        with self.wifi_lock:
+            self.close_wifi_server()
+        super().server_close()
+
+
 def standalone():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--standalone', action='store_true', required=True)
@@ -397,7 +534,7 @@ def standalone():
     if not key or len(key) < 16:
         parser.error('ROOM_AR_HANDOFF_KEY required')
     parent_pid = os.getppid()
-    with ThreadingHTTPServer(('0.0.0.0',0),StandaloneHandler) as server:
+    with PhoneRelayServer(('0.0.0.0',0),StandaloneHandler) as server:
         server.handoff_key = key
         server.allow_usb_only = True
         server.handoffs = Handoffs()

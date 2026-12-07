@@ -1,6 +1,7 @@
 import Foundation
 import SceneKit
 import simd
+import CoreGraphics
 
 enum SceneGeometry {
     /// Vertices are already in right-handed metres, around this instance’s own floor pivot.
@@ -25,15 +26,27 @@ enum SceneGeometry {
                                      bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0,
                                      dataStride: MemoryLayout<SIMD3<Float>>.stride)
         }
-        let faces = SCNGeometryElement(data: item.indices.withUnsafeBytes { Data($0) },
-                                       primitiveType: .triangles, primitiveCount: item.indices.count / 3,
-                                       bytesPerIndex: MemoryLayout<UInt32>.size)
-        let mesh = SCNGeometry(sources: [source(vertices, semantic: .vertex), source(normals, semantic: .normal)],
-                               elements: [faces])
-        let material = SCNMaterial()
-        material.isDoubleSided = true
-        material.lightingModel = .lambert
-        mesh.materials = [material]
+        var bins = Array(repeating:[UInt32](),count:item.palette.count)
+        if item.faceMaterials.isEmpty { bins[0] = item.indices }
+        else {
+            for (i,slot) in item.faceMaterials.enumerated() {
+                bins[Int(slot)].append(contentsOf:item.indices[3*i..<(3*i+3)])
+            }
+        }
+        var elements = [SCNGeometryElement](), materials = [SCNMaterial]()
+        for (i,faces) in bins.enumerated() where !faces.isEmpty {
+            elements.append(SCNGeometryElement(data: faces.withUnsafeBytes { Data($0) },
+                primitiveType:.triangles, primitiveCount:faces.count/3, bytesPerIndex:MemoryLayout<UInt32>.size))
+            let rgb = item.palette[i]
+            let material = SCNMaterial()
+            material.isDoubleSided = true
+            material.lightingModel = .lambert
+            material.diffuse.contents = CGColor(srgbRed:CGFloat((rgb >> 16) & 255)/255,
+                green:CGFloat((rgb >> 8) & 255)/255, blue:CGFloat(rgb & 255)/255, alpha:1)
+            materials.append(material)
+        }
+        let mesh = SCNGeometry(sources:[source(vertices,semantic:.vertex),source(normals,semantic:.normal)],elements:elements)
+        mesh.materials = materials
         return mesh
     }
 }

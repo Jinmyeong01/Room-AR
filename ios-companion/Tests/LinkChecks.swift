@@ -31,6 +31,29 @@ enum LinkChecks {
         for value in bad {
             guard (try? HandoffLink(value)) == nil else { fatalError("Accepted invalid handoff link") }
         }
-        print("Handoff links: \(hosts.count + bad.count + 1) passed")
+        let mask: [UInt8] = Array(repeating: 0xff, count: 8) + Array(repeating: 0, count: 8)
+        let global: [UInt8] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0] + Array(repeating: 0, count: 8)
+        let uniqueLocal: [UInt8] = [0xfd, 0xab] + Array(repeating: 0, count: 14)
+        func onLAN(_ target: [UInt8]) -> Bool {
+            [global, uniqueLocal].contains { LANIPv6.sameSubnet(target, local: $0, mask: mask) }
+        }
+        let ipv6 = ["[2001:db8::9876]", "[fdab::1234]"]
+        for host in ipv6 {
+            let value = url(host)
+            let direct = try HandoffLink(value, isOnLAN: onLAN)
+            wrapper.queryItems = [URLQueryItem(name: "url", value: value)]
+            let wrapped = try HandoffLink(wrapper.string!, isOnLAN: onLAN)
+            precondition(direct.base.absoluteString == value + "/" && wrapped.base == direct.base)
+        }
+        let offLAN = ["[2001:db8:0:1::1]", "[2606:4700:4700::1111]", "[fdab:1::1]"]
+        for host in offLAN {
+            precondition((try? HandoffLink(url(host), isOnLAN: onLAN)) == nil)
+        }
+        let invalid = ["[::]", "[::1]", "[fe80::abcd%25en0]", "[ff02::1]", "[::ffff:10.0.0.1]", "[64:ff9b::c000:201]"]
+        for host in invalid {
+            precondition((try? HandoffLink(url(host), isOnLAN: { _ in true })) == nil)
+        }
+        precondition(!LANIPv6.sameSubnet(global, local: global, mask: Array(repeating: 0, count: 16)))
+        print("Handoff links: \(hosts.count + bad.count + 2 + ipv6.count * 2 + offLAN.count + invalid.count) passed")
     }
 }

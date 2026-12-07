@@ -12,7 +12,11 @@ public static partial class LightweightMeshPlayCheck
         if (Get<int>("screen") == 4) { Press("추가"); yield return Wait(); }
         Press("제품 목록"); yield return Wait();
         Press(product.type); yield return Wait();
+        int before = Data.furniture.Count;
         Press(Row(product.name)); yield return Wait();
+        if (Data.furniture.Count == before + 1) {
+            OpenEditorAfterCatalogChoice(); yield return Wait();
+        }
     }
 
     static IEnumerator CheckNonChairCatalog()
@@ -96,6 +100,7 @@ public static partial class LightweightMeshPlayCheck
         // An opposite, elevated camera angle distinguishes genuine occlusion in
         // the initial view from a missing instance. Keep the initial evidence.
         if (obscured.Count > before) {
+            Press("보기 옵션"); yield return Wait();
             Press(Root.Q<Button>("room-orbit-toggle")); yield return Wait();
             var bounds = Preview.worldBound;
             var from = new Vector2(bounds.xMin + bounds.width * .15f, bounds.yMin + bounds.height * .15f);

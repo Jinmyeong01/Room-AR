@@ -23,7 +23,7 @@ public partial class RoomPrototype
             AddPlanPreview(body);
             Label(body, data.planImageName, "meta");
             Action(body, "도면 이미지 제거", () => {
-                CancelPlanAnalysis();data.floorplan=null;data.planScaleConfirmed=false;ReleaseAnalyzedPlanAssets();
+                CancelPlanAnalysis(); ClearAnalyzedPlan();
                 data.planImageBase64 = ""; data.planImageName = ""; dirty = true; ReleasePlanAssets(); Draw();
             }, "text-action").SetEnabled(!planAnalyzing);
         }
@@ -39,7 +39,7 @@ public partial class RoomPrototype
                 Label(body,"벽 모양 개선을 적용하려면 ‘도면 다시 분석’을 눌러 주세요. 기존 가구 배치는 유지됩니다.","note");
             Label(body,$"실내 영역 {data.floorplan.rooms.Length}개 · 빨강: 벽 / 파랑: 문 위치 / 초록: 창문 위치","meta");
         }
-        Label(body, "AI가 도면의 벽과 실내 영역을 추정합니다. 다음 단계에서 도면 전체의 실제 너비와 벽 높이를 확인해 주세요. 방 구분이나 얇은 벽은 원본과 다를 수 있습니다.", "note");
+        Label(body, "AI가 도면의 벽과 실내 영역을 추정합니다. 다음 단계에서 전체 도면이나 방 하나의 가로 길이로 축척을 맞춰 주세요. 방 구분이나 얇은 벽은 원본과 다를 수 있습니다.", "note");
         Action(body, "구성 방법 다시 선택", () => Go(10), "text-action");
         Action(footer, "도면 확인 · 방 크기 입력", () => Go(2), "primary").SetEnabled(HasAnalyzedPlan && !planAnalyzing);
     }
@@ -56,14 +56,10 @@ public partial class RoomPrototype
             if (!string.Equals(PlanImageHash(encoded), plan.imageSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("샘플 사진과 분석 결과가 일치하지 않습니다.");
             ReleasePlanAssets();
-            ReleaseAnalyzedPlanAssets();
             data.roomInput = "plan";
             data.planImageName = "샘플 도면.png";
             data.planImageBase64 = encoded;
-            data.floorplan = plan;
-            data.selectedPlanRoom = plan.rooms[0].id;
-            data.planScaleConfirmed = false;
-            data.d = data.w * plan.depth / plan.width;
+            ApplyAnalyzedPlan(plan, bundledSample: true);
             planAnalysisState = $"기존 CubiCasa 분석 결과에서 실내 {plan.rooms.Length}개를 불러왔습니다.";
             dirty = true;
             message = planAnalysisState;
@@ -86,7 +82,10 @@ public partial class RoomPrototype
             if (!texture.LoadImage(bytes) || texture.width > 8192 || texture.height > 8192 || (long)texture.width * texture.height > 16000000)
                 throw new InvalidDataException("도면을 읽지 못했습니다. 1,600만 화소 이하의 PNG/JPG를 선택해 주세요.");
             string encoded = Convert.ToBase64String(bytes);
-            CancelPlanAnalysis();data.floorplan=null;data.planScaleConfirmed=false;ReleaseAnalyzedPlanAssets();planAnalysisState="";
+            bool sameImage = data.planImageBase64 == encoded;
+            CancelPlanAnalysis();
+            if (!sameImage) ClearAnalyzedPlan();
+            planAnalysisState = "";
             ReleasePlanAssets();
             planTexture = texture; texture = null; loadedPlanBytes = encoded;
             data.planImageBase64 = encoded; data.planImageName = Path.GetFileName(path); data.roomInput = "plan";

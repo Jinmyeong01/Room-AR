@@ -1,0 +1,367 @@
+{
+  "stage": "prepared-inputs-only",
+  "model": "microsoft/TRELLIS-image-large",
+  "modelRevision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+  "items": [
+    {
+      "id": "chair-01",
+      "category": "chair",
+      "name": "PINNTORP",
+      "productUrl": "https://www.ikea.com/kr/ko/p/pinntorp-chair-light-brown-stained-pine-80590481/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/pinntorp-chair-light-brown-stained-pine__1296225_pe935730_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "6fd5a652767cc021c84f3bdfb882e6b9c47a6e447719e2e865bd3a53cab3d307",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "5f50bd1f68281299b08f8d1ffee91dec37ce087d9ad874b5b9e1a92d5dd54840",
+      "observation": "등받이 살 사이와 좌우 다리의 가로대 안쪽에 원본의 흰 배경이 남아 있습니다."
+    },
+    {
+      "id": "chair-02",
+      "category": "chair",
+      "name": "ODGER",
+      "productUrl": "https://www.ikea.com/kr/ko/p/odger-chair-white-beige-40359997/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/odger-chair-white-beige__0727334_pe735606_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "c4c23f48410749f3617b5ae215cacb27ab5b0b0d4f71e540a650f88ae9713bd0",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "897e3bda4d8514949c176d4cd6ad9bf3b506a22fe3ce361a1da0e6c5bf9cf158",
+      "observation": "좌판 아래로 드러난 다리와 그 사이의 빈 공간을 구분할 수 있습니다."
+    },
+    {
+      "id": "chair-03",
+      "category": "chair",
+      "name": "TÄRNÖ",
+      "productUrl": "https://www.ikea.com/kr/ko/p/taernoe-chair-outdoor-foldable-black-light-brown-stained-00165128/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/taernoe-chair-outdoor-foldable-black-light-brown-stained__0728354_pe736202_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "86a1d65b9ab8bd0cee57daf0a3b3daeb823057c8dc04e21949b179ee5f2d3585",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "650972fa40c8d0488769614b681c989cfda96bfe0f6bcf651ee6e3d5f5fe3c79",
+      "observation": "등받이의 큰 틈과 접이식 다리 사이가 흰 면으로 남았습니다. 실제로 뚫려 있는 부분입니다."
+    },
+    {
+      "id": "chair-04",
+      "category": "chair",
+      "name": "MAMMUT",
+      "productUrl": "https://www.ikea.com/kr/ko/p/mammut-childrens-chair-in-outdoor-light-blue-60581982/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/mammut-childrens-chair-in-outdoor-light-blue__1255322_pe924503_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "c2d1caeeb9019fa3979da257c0a3e341ea5413d0847a71795a0e667991dadeea",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "61beba9d4b0873c8bfd746c7be502981488017da678ffbf32d885bad0a5188dc",
+      "observation": "등받이 세로살 사이의 좁은 흰 틈이 남았습니다. 좌판 아래 넓은 공간은 검은 배경으로 분리됐습니다."
+    },
+    {
+      "id": "chair-05",
+      "category": "chair",
+      "name": "STRANDMON",
+      "productUrl": "https://www.ikea.com/kr/ko/p/strandmon-wing-chair-tibbleby-yellow-20613169/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/strandmon-wing-chair-tibbleby-yellow__1478945_pe999898_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "07519a908b85577a9965bb1d2a531c4a0082c2cfce2239a3ae5db4aea1f401a8",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "9edbf00de8236aaeda9b922fb85ab84c28a1d460df86d7997b1261a682a4352a",
+      "observation": "노란 등받이와 팔걸이의 윤곽이 유지됩니다. 좌판 아래 짧고 가는 다리도 보입니다."
+    },
+    {
+      "id": "desk-01",
+      "category": "desk",
+      "name": "RIDSPÖ",
+      "productUrl": "https://www.ikea.com/kr/ko/p/ridspoe-desk-oak-80494069/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/ridspoe-desk-oak__1188767_pe899574_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "b8ad2d3d0ae2f59a4a3ffbffad5a0ea3452c236d6ee685f4ad989ac3ef0ba7c1",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "e2bf2f04211f0142c2d3eaa104ef7216eea3665389a5fb9a03b56ad01cdbeaa3",
+      "observation": "상판 아래에서 앞뒤 다리와 가로대로 둘러싸인 넓은 영역에 흰 배경이 남았습니다."
+    },
+    {
+      "id": "desk-02",
+      "category": "desk",
+      "name": "TROTTEN",
+      "productUrl": "https://www.ikea.com/kr/ko/p/trotten-desk-sit-stand-electric-ash-effect-white-s69621889/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/trotten-desk-sit-stand-electric-ash-effect-white__1592553_pe1040006_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "3d05202acce523087fb925f4c238e5eb1ad7ad88aa21a2a895af69b43b2073f1",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "57d6fdf27c1d843bc15e8299049e407a3aa68e56df79bc12a7069cd907feaccc",
+      "observation": "밝은색 다리가 어두운 배경에서 분리됩니다. 좌우 다리와 상판 사이의 빈 공간도 보입니다."
+    },
+    {
+      "id": "desk-03",
+      "category": "desk",
+      "name": "ALEX",
+      "productUrl": "https://www.ikea.com/kr/ko/p/alex-desk-dark-grey-60588889/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/alex-desk-dark-grey__1411362_pe973101_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "e0f0664af9c99b1038427453c0699860f700c1d83964f156c5ee04646cb6e577",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "25e593f2f9ef2b7ac800a04364dac8d81cbb5aaa524edd0259ce0c4ce911124a",
+      "observation": "서랍 아래의 빈 공간이 가로대까지 흰 면으로 남아 있습니다."
+    },
+    {
+      "id": "desk-04",
+      "category": "desk",
+      "name": "KULLABERG",
+      "productUrl": "https://www.ikea.com/kr/ko/p/kullaberg-desk-pine-50499445/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/kullaberg-desk-pine__0968773_pe810549_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "5174b2194f8e91f69cb2c157330b87bb078d671e4840d384fe1b5d073c07426f",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "629cf8b7df204704a00d9dbaa3f902ad0b5878249216c4011e06fd22f8ad2634",
+      "observation": "왼쪽과 오른쪽 다리 틀 안에 흰 면이 남았습니다. 책상 중앙의 열린 공간은 검게 분리됐습니다."
+    },
+    {
+      "id": "desk-05",
+      "category": "desk",
+      "name": "HEMNES",
+      "productUrl": "https://www.ikea.com/kr/ko/p/hemnes-desk-white-stain-light-brown-90535045/",
+      "imageUrl": "https://www.ikea.com/kr/ko/images/products/hemnes-desk-white-stain-light-brown__1162629_pe889905_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "4810b743b9f8fa81738d965106590a5f13c50033fd6a75867ab812a10def3006",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "89168dc998fa05dfe000da8530946740819e6c0132263a428a0a0015671942c6",
+      "observation": "서랍, 왼쪽 수납부와 상판이 유지됩니다. 두 수납부 사이 무릎 공간은 바깥 배경과 함께 분리됐습니다."
+    },
+    {
+      "id": "bed-01",
+      "category": "bed",
+      "name": "TARVA bed frame, pine/Luröy, Full",
+      "productUrl": "https://www.ikea.com/us/en/p/tarva-bed-frame-pine-luroey-s29069796/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/tarva-bed-frame-pine-luroey__0637611_pe698421_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "570300fc2ef269dcb373782a2c39b18fa084823eda0f0ca92158be9ad4024df4",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "d5a74f89c8ba3cf4c9a211a1ca1750d5943ab2448fa114ea7d02900d3b69d5f6",
+      "observation": "흰 매트리스 윗면 일부가 배경과 함께 제거되어 가운데에 검은 구멍처럼 보입니다."
+    },
+    {
+      "id": "bed-02",
+      "category": "bed",
+      "name": "STJÄRNÖ bed frame, anthracite, Queen",
+      "productUrl": "https://www.ikea.com/us/en/p/stjaernoe-bed-frame-anthracite-40570183/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/stjaernoe-bed-frame-anthracite__1298073_pe936046_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "a1a5869db229b9987d40eaf26de3aabbacdd753e2f73990e008a098d6e58f0fa",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "5e9879dc880543c79dd7d1fc3de206f746412b06bb3bf7f2030553ed3abeff88",
+      "observation": "검은 철제 프레임 윤곽은 보이지만 머리맡 세로살 사이에는 흰 배경이 남았습니다."
+    },
+    {
+      "id": "bed-03",
+      "category": "bed",
+      "name": "BRIMNES bed frame with storage & headboard, black/Luröy, Queen",
+      "productUrl": "https://www.ikea.com/us/en/p/brimnes-bed-frame-with-storage-headboard-black-luroey-s79129608/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/brimnes-bed-frame-with-storage-headboard-black-luroey__1151053_pe884765_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "33c8a59323b89fe5aa338ff4ce7f249a02ded74971b709e9d51c05332af137df",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "bfbbcae5f17d1cbb353cb39ad0fc2b1f7f13b7c5632409e2cf6c235fed404d63",
+      "observation": "원본에서 열려 있는 서랍은 입력에서도 열려 있습니다. 닫힌 서랍 안쪽 구조는 이 사진에서 확인할 수 없습니다."
+    },
+    {
+      "id": "bed-04",
+      "category": "bed",
+      "name": "RAMNEFJÄLL upholstered bed frame, Idekulla beige/Luröy, Queen",
+      "productUrl": "https://www.ikea.com/us/en/p/ramnefjaell-upholstered-bed-frame-idekulla-beige-luroey-s29627261/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/ramnefjaell-upholstered-bed-frame-idekulla-beige-luroey__1540717_pe1017855_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "71d897ff30ebc8dc8957413b6b0db120818e3fbaa96f6701df7676a528cbe4b3",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "114816a6307b5776326d110e63dabd50a19a626bcf2a801430c53473294cfe97",
+      "observation": "밝은 매트리스 윗면 대부분이 배경과 함께 제거됐습니다. 머리판과 발판 사이가 크게 비어 보입니다."
+    },
+    {
+      "id": "bed-05",
+      "category": "bed",
+      "name": "SONGESAND bed frame, brown/Luröy, Queen",
+      "productUrl": "https://www.ikea.com/us/en/p/songesand-bed-frame-brown-luroey-s59241069/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/songesand-bed-frame-brown-luroey__0638582_pe699001_s5.jpg?f=xl",
+      "originalSize": [
+        900,
+        900
+      ],
+      "originalSha256": "29d282fd4075b200fb41214e695413adf09e534d7e5f1f200ea0d8b0ad7b357d",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "c2fd74a2c92a28ebd447921672380d3d9ffc1524dcf7cc89a296f0550e57b9be",
+      "observation": "매트리스의 밝은 윗면이 여러 군데 제거됐습니다. 목재 프레임과 머리판은 남았습니다."
+    },
+    {
+      "id": "wardrobe-01",
+      "category": "wardrobe",
+      "name": "RAKKESTAD wardrobe with 3 doors, black-brown, 461/8x691/4\"",
+      "productUrl": "https://www.ikea.com/us/en/p/rakkestad-wardrobe-with-3-doors-black-brown-00453765/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/rakkestad-wardrobe-with-3-doors-black-brown__0823987_pe776018_s5.jpg?f=s",
+      "originalSize": [
+        600,
+        600
+      ],
+      "originalSha256": "2f21d7de5468252de71bd4a011b2e1c714c253beb56f0831fe1da564d80a96dc",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "e2df247d81d6bd4559627a9c6410dc23c87ada138e219af901d1e162b51451bf",
+      "observation": "어두운 문짝과 검은 배경의 명도 차이가 작습니다. 문 패널의 선은 가까이서 확인할 수 있습니다."
+    },
+    {
+      "id": "wardrobe-02",
+      "category": "wardrobe",
+      "name": "HAUGA wardrobe with sliding doors, gray, 461/2x215/8x783/8\"",
+      "productUrl": "https://www.ikea.com/us/en/p/hauga-wardrobe-with-sliding-doors-gray-60407271/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/hauga-wardrobe-with-sliding-doors-gray__0898795_pe782656_s5.jpg?f=s",
+      "originalSize": [
+        600,
+        600
+      ],
+      "originalSha256": "825a76fcdbde6b667da010e2d081bc8976ec8c7b6f79eef2c800a898c7719f6f",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "564e976cb1394e2c3059f75deadd8f5dabe3cab2f48800e57b85f4844bbf99a9",
+      "observation": "회색 미닫이문 두 짝의 윤곽과 오른쪽 옆면이 유지됐습니다."
+    },
+    {
+      "id": "wardrobe-03",
+      "category": "wardrobe",
+      "name": "RÅDMANSÖ wardrobe, brown walnut effect, 465/8x253/8x745/8\"",
+      "productUrl": "https://www.ikea.com/us/en/p/radmansoe-wardrobe-brown-walnut-effect-00593841/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/radmansoe-wardrobe-brown-walnut-effect__1384140_pe962861_s5.jpg?f=s",
+      "originalSize": [
+        600,
+        600
+      ],
+      "originalSha256": "8c220e8d45568593ce28d5fb62493d9c01462dad2aea709cca4605902ce0a14b",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "42c9f47564ad29b2b444ccacb8810542f6aff384d247c09dcc37897ddee66047",
+      "observation": "열린 오른쪽 수납칸과 서랍이 보입니다. 조명 때문에 수납칸 안쪽은 짙은 그늘로 나타납니다."
+    },
+    {
+      "id": "wardrobe-04",
+      "category": "wardrobe",
+      "name": "NORDKISA Open wardrobe with sliding door, bamboo, Width: 47 1/4\" Height: 73 1/4\". Find it here!",
+      "productUrl": "https://www.ikea.com/us/en/p/nordkisa-open-wardrobe-with-sliding-door-bamboo-00439468/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/nordkisa-open-wardrobe-with-sliding-door-bamboo__0756084_pe748766_s5.jpg?f=s",
+      "originalSize": [
+        600,
+        600
+      ],
+      "originalSha256": "fa5a3beb850dcdc646a3986d1161c77373a1342af5aaa88629a721580d8d9dc0",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "ed31c3d1ae78405c4194bbbb02f7331a3559365a6e4113abdd5266829375709d",
+      "observation": "오른쪽 옷걸이 공간과 가는 대나무 살 사이에 흰 배경이 남았습니다."
+    },
+    {
+      "id": "wardrobe-05",
+      "category": "wardrobe",
+      "name": "VUKU wardrobe, white, 291/8x201/8x585/8\"",
+      "productUrl": "https://www.ikea.com/us/en/p/vuku-wardrobe-white-80331973/",
+      "imageUrl": "https://www.ikea.com/us/en/images/products/vuku-wardrobe-white__0498088_pe629449_s5.jpg?f=s",
+      "originalSize": [
+        600,
+        600
+      ],
+      "originalSha256": "6e894e7fc2d42c3adc5c43435794771a07c46db5bfd3b200062edee0f713f19f",
+      "inputSize": [
+        518,
+        518
+      ],
+      "inputSha256": "648e3cf3decd45072a2bddce969dee749568169d9ab0f34c30c474838b3c70ad",
+      "observation": "밝은 천 덮개와 회색 밑단의 외곽이 유지됩니다. 닫힌 천 안쪽 구조는 원본 사진에 보이지 않습니다."
+    }
+  ]
+}

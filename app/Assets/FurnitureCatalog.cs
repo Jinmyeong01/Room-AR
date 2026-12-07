@@ -26,6 +26,28 @@ public partial class RoomPrototype {
         Resources.Load<TextAsset>("FurnitureCatalog").text).products;
     static CatalogItem[] catalog;
     internal static CatalogItem Product(string id) => string.IsNullOrEmpty(id) ? null : Array.Find(Products, x=>x.id==id);
+    static RoomData CreateSampleRoom()
+    {
+        var desk = Product("DESK-001");
+        var chair = Product("CHAIR-003");
+        if (desk?.HasVisualMesh != true || chair?.HasVisualMesh != true) return null;
+
+        var room = new RoomData { name = "샘플 방 · 의자 두 개와 책상", w = 4f, d = 3f };
+        float centerX = room.w / 2f, centerZ = room.d / 2f;
+        void Add(CatalogItem product, float z, float yaw)
+        {
+            var item = product.Place();
+            item.x = centerX;
+            item.z = z;
+            item.yaw = yaw;
+            room.furniture.Add(item);
+        }
+        Add(desk, centerZ, 0f);
+        // BERGMUND's backrest is on its local +Z edge. Face each seat toward the desk.
+        Add(chair, centerZ - 1f, 180f);
+        Add(chair, centerZ + 1f, 0f);
+        return room;
+    }
     internal static CatalogItem PlacedProduct(FurnitureData f)
     {
         if (string.IsNullOrEmpty(f.registeredMeshSha256)) return Product(f.catalogId);
@@ -33,7 +55,7 @@ public partial class RoomPrototype {
             widthMm = f.registeredWidthMm, depthMm = f.registeredDepthMm, heightMm = f.registeredHeightMm,
             visualMesh = "registry", visualMeshSha256 = f.registeredMeshSha256 };
     }
-    enum FurnitureSource { Catalog, Link, Basic }
+    enum FurnitureSource { Catalog, Link, Basic, Photo }
     FurnitureSource furnitureSource = FurnitureSource.Catalog;
     bool visualOnly = true;
     string catalogType = "의자";
@@ -83,31 +105,93 @@ public partial class RoomPrototype {
         var matched = Product(matchedLinkId);
         if (matched != null) Action(resultBox, "이 상품을 제원 기반 기본 형상으로 배치", () => PlaceCatalogProduct(matched), "secondary");
     }
-    void CatalogUI() {
-        var categories = Box(body, "catalog-categories");
+    readonly CatalogPreviewAtlas catalogPreviews = new CatalogPreviewAtlas();
+    string catalogQuery = "";
+    static Func<bool> TrackCardTaps(VisualElement grid)
+    {
+        var scroll = grid.GetFirstAncestorOfType<ScrollView>();
+        int cardPointer = -1, swipeReleasedFrame = -1;
+        Vector2 pressPosition = default;
+        float pressScroll = 0;
+        bool swiped = false;
+        // A button can receive its release inside its bounds even after a swipe on a tall card.
+        grid.RegisterCallback<PointerDownEvent>(e => {
+            if (e.button != 0 || !e.isPrimary) return;
+            cardPointer = e.pointerId; pressPosition = e.position; pressScroll = scroll.scrollOffset.y;
+            swiped = false; swipeReleasedFrame = -1;
+        }, TrickleDown.TrickleDown);
+        grid.RegisterCallback<PointerMoveEvent>(e => {
+            if (e.pointerId == cardPointer && ((Vector2)e.position - pressPosition).sqrMagnitude >= 64f) swiped = true;
+        }, TrickleDown.TrickleDown);
+        grid.RegisterCallback<PointerUpEvent>(e => {
+            if (e.pointerId != cardPointer) return;
+            cardPointer = -1;
+            if (swiped || ((Vector2)e.position - pressPosition).sqrMagnitude >= 64f ||
+                Mathf.Abs(scroll.scrollOffset.y - pressScroll) > 2f) swipeReleasedFrame = Time.frameCount;
+        }, TrickleDown.TrickleDown);
+        grid.RegisterCallback<NavigationSubmitEvent>(_ => swipeReleasedFrame = -1, TrickleDown.TrickleDown);
+        return () => swipeReleasedFrame != Time.frameCount;
+    }
+    void CatalogUI(VisualElement controls) {
+        var categories = Box(controls, "catalog-categories");
         foreach (var kind in new[] { "의자", "책상", "침대", "옷장" }) {
-            Action(categories, kind, () => { catalogType = kind; Draw(); },
+            Action(categories, kind, () => { catalogType = kind; catalogQuery = ""; Draw(); },
                 kind == catalogType ? "catalog-category active-category" : "catalog-category");
         }
-
-        var filterRow = Box(body, "catalog-filter");
-        Label(filterRow, "폭 × 깊이 × 높이", "catalog-unit");
+        var search = new TextField { name = "catalog-search", value = catalogQuery };
+        search.AddToClassList("catalog-search");
+        search.textEdition.placeholder = catalogType + " 이름 검색";
+        controls.Add(search);
+        var filterRow = Box(controls, "catalog-filter");
+        var count = Label(filterRow, "", "catalog-unit");
         Action(filterRow, visualOnly ? "기본 형상도 보기" : "3D 모델만 보기",
             () => { visualOnly = !visualOnly; Draw(); }, "catalog-filter-action");
 
+        var grid = Box(body, "product-grid");
+        var cardTapped = TrackCardTaps(grid);
+        var empty = Label(body, "검색 결과가 없어요. 다른 이름을 입력해 보세요.", "meta");
+        void Filter() {
+            int visible = 0;
+            foreach (var tile in grid.Children()) {
+                var item = (CatalogItem)tile.userData;
+                bool match = item.name.IndexOf(catalogQuery.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+                tile.style.display = match ? DisplayStyle.Flex : DisplayStyle.None;
+                if (match) visible++;
+            }
+            count.text = visible + "개  ·  폭 × 깊이 × 높이 (cm)";
+            empty.style.display = visible == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
         foreach (var product in Products) {
             if (product.type != catalogType || (visualOnly && !product.HasVisualMesh)) continue;
-            var button = Action(body, "", () => PlaceCatalogProduct(product), "project-row product-choice");
+            var tile = Box(grid, "product-tile");
+            tile.userData = product;
+            var button = Action(tile, "", () => {
+                if (cardTapped()) AddPlacedFurniture(product.Place(), true);
+            }, "product-choice");
+            button.name = "choose-" + product.id;
+            button.tooltip = product.name;
+            var picture = Box(button, "product-picture");
+            var sprite = catalogPreviews.Find(product);
+            if (sprite != null) {
+                var image = new Image { sprite = sprite, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+                image.AddToClassList("product-render");
+                picture.Add(image);
+            } else {
+                Label(picture, product.HasVisualMesh ? "미리보기 준비 중" : "제원 기반 형상", "product-placeholder");
+            }
             Label(button, product.name, "row-title");
-            string size = $"{product.widthMm} × {product.depthMm} × {product.PlacementHeightMm} mm";
-            if (!product.HasVisualMesh)
-                size += product.type == "침대" ? " · 기본 형상 · 프레임 기준" : " · 기본 형상";
-            else if (product.PlacementHeightMm != product.heightMm)
-                size += product.type == "침대" ? " · 매트리스 포함 높이 추정" : " · 표시 높이 추정";
-            if (!string.IsNullOrEmpty(product.modelCredit))
-                size += " · 공개 디자인 · 설계 치수";
+            string size = $"{product.widthMm / 10f:0.#} × {product.depthMm / 10f:0.#} × {product.PlacementHeightMm / 10f:0.#}";
             Label(button, size, "meta");
+            if (product.PlacementHeightMm != product.heightMm)
+                Label(button, "표시 높이 추정", "product-note");
+            else if (!string.IsNullOrEmpty(product.modelCredit))
+                Label(button, "공개 디자인 · 설계 치수", "product-note");
         }
+        Filter();
+        search.RegisterValueChangedCallback(change => {
+            catalogQuery = change.newValue ?? "";
+            Filter();
+        });
         var credits = new Foldout { text = "공개 디자인의 출처와 이용 조건", value = false };
         body.Add(credits);
         credits.RegisterValueChangedCallback(change => {
