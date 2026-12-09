@@ -67,10 +67,10 @@ canvas:active{cursor:grabbing}
 <label>폭 (cm)<input id="width" type="number" step="0.1" min="0.1" max="10000" inputmode="decimal"></label>
 <label>깊이 (cm)<input id="depth" type="number" step="0.1" min="0.1" max="10000" inputmode="decimal"></label>
 <label>높이 (cm)<input id="height" type="number" step="0.1" min="0.1" max="10000" inputmode="decimal"></label>
-</div><p class="hint">치수 세 가지를 입력하면 AR에서 그 크기로 볼 수 있어요. 생략하면 가장 긴 변을 1 m로 맞춥니다.</p>
+</div><p class="hint">치수 세 가지를 입력하면 AR에서 그 크기로 볼 수 있어요.<br>생략하면 가장 긴 변을 1 m로 맞춥니다.</p>
 </details>
 <label class="file-action">사진 선택하고 3D 만들기<input id="file" type="file" required accept="image/jpeg,image/png,image/webp,image/avif,.avif" aria-describedby="fileHint"></label>
-<p class="hint" id="fileHint">흰색 또는 투명한 배경에 가구 전체가 보이는 사진을 선택하면 변환이 시작됩니다. JPG, PNG, WebP, AVIF · 최대 8 MB</p>
+<p class="hint" id="fileHint">흰색 또는 투명한 배경에 가구 전체가 보이는 사진을 선택하면 변환이 시작됩니다.<br>JPG, PNG, WebP, AVIF · 최대 8 MB</p>
 <img id="picked" alt="선택한 가구 사진" hidden>
 <button type="submit" id="generate" hidden>선택한 사진으로 다시 시도</button>
 </form>

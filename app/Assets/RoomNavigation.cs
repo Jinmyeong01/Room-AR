@@ -35,7 +35,7 @@ public partial class RoomPrototype
         backAction.Dispose(); backAction = null;
         Input.backButtonLeavesApp = originalBackButtonLeavesApp;
     }
-    void HandleBack() { if (!CancelPreviewOnBack()) Back(); }
+    void HandleBack() { if (projectDeleteDialog != null) { CloseProjectDeletion(); return; } if (!CancelPreviewOnBack()) Back(); }
 
     void LeaveHome()
     {

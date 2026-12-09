@@ -87,10 +87,11 @@ public partial class RoomPrototype
         if (ar == null) { ar = gameObject.AddComponent<RoomARSession>(); ar.Changed = ARChanged; }
         root.Clear(); preview = null; previewImage = null;
         root.EnableInClassList("ar-mode", ARLive);
+        root.EnableInClassList("ar-rehearsal", ARLive && ar.IsRehearsal);
         page = Box(root, "page");
         var header = Box(page, "header ar-surface");
         NavigationButtons(header);
-        Label(header, ar.IsRehearsal ? "AR 배치 연습 · 가상 바닥" : screen == 6 ? (singleFurnitureAR ? "가구 하나 AR" : "배치 전체 AR") : screen == 7 ? "기준점 맞추기" : "AR 배치 확인", "title");
+        Label(header, ar.IsRehearsal ? "AR 연습 배치" : screen == 6 ? (singleFurnitureAR ? "가구 하나 AR" : "배치 전체 AR") : screen == 7 ? "기준점 맞추기" : "AR 배치 확인", "title");
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
         Button orientationButton = null;
         orientationButton = Action(header, landscapeAR ? "세로 보기" : "가로 보기", () => {
@@ -99,13 +100,15 @@ public partial class RoomPrototype
             orientationButton.text = landscapeAR ? "세로 보기" : "가로 보기";
         }, "nav");
 #endif
-        status = Label(page, data.name + " · 저장본 v" + data.layoutRevision, "status ar-surface");
+        status = Label(page, "", "status ar-surface");
+        status.style.display = DisplayStyle.None;
         notice = Label(page, "", "notice"); notice.style.display = DisplayStyle.None;
         var workspace = ARLive ? Box(page, "ar-workspace") : page;
         if (ARLive) {
             header.AddToClassList("live-header"); status.style.display = DisplayStyle.None; arViewport = Box(workspace, "ar-viewport");
             var target = Label(arViewport, "+", "ar-target");
             target.pickingMode = PickingMode.Ignore;
+            CenteredSymbol(target, "plus", () => Color.white);
             if (ar.IsRehearsal) target.style.display = DisplayStyle.None;
             if (screen == 8 && ARCanEdit) BindARFurnitureDrag(arViewport);
             else if (ar.IsRehearsal) {

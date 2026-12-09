@@ -216,3 +216,36 @@ Label { white-space: normal; flex-shrink: 0; }
 
 .ar-controls .ar-furniture, .ar-controls .ar-furniture:focus { background-color: white; border-width: 2px; border-color: var(--line); color: var(--ink); }
 .ar-controls .ar-furniture.selected-furniture { border-color: #267451; }
+
+/* Screen review: distinguish actions without adding decorative cards. */
+.action.outlined-action { border-width: 1px; border-color: var(--line); border-radius: 8px; background-color: white; color: var(--ink); min-height: 44px; padding: 8px 12px; margin: 4px 3px; -unity-font-style: bold; font-size: 14px; }
+.outlined-settings > .unity-foldout__toggle { border-width: 1px; border-color: var(--line); border-radius: 8px; padding: 10px 12px; min-height: 44px; background-color: white; -unity-font-style: bold; }
+.link-input { min-width: 0; overflow: hidden; }
+.link-input .unity-text-field__input { min-width: 0; overflow: hidden; white-space: nowrap; }
+.link-input .unity-text-element { overflow: hidden; white-space: nowrap; }
+.review-heading { flex-direction: row; align-items: center; justify-content: space-between; }
+.review-heading .review-title { flex-shrink: 1; }
+.review-state { width: 28px; height: 28px; border-radius: 14px; background-color: rgba(0,0,0,.07); color: #c13b3b; font-size: 23px; -unity-text-align: middle-center; margin-left: 12px; }
+.review-state.confirmed { color: #18754e; }
+.picture-delete { display: none; position: absolute; right: 6px; bottom: 6px; min-width: 54px; min-height: 44px; padding: 6px 10px; border-width: 0; border-radius: 8px; background-color: #ce3046; color: white; font-size: 14px; -unity-font-style: bold; }
+.placed-selected .picture-delete { display: flex; }
+.picture-delete:hover, .picture-delete:focus { background-color: #b9253a; color: white; }
+.ar-rehearsal .live-header { align-self: stretch; margin: 0; padding: 8px 12px; border-radius: 0; background-color: rgba(19,37,30,.92); }
+.ar-rehearsal .ar-controls { margin: 0; border-radius: 0; background-color: rgba(19,37,30,.92); }
+.ar-rehearsal .footer { background-color: rgba(19,37,30,.92); }
+.ar-rehearsal .scan-instruction { background-color: transparent; }
+
+/* Shared navigation: retain button labels/actions while displaying outlined icons. */
+.action.nav.nav-icon, .live-header .action.nav.nav-icon { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; margin: 0 6px 0 0; font-size: 0; align-items: center; justify-content: center; }
+.nav-icon-drawing { position: absolute; width: 30px; height: 30px; border-width: 1.8px; border-radius: 15px; border-color: #152c25; }
+.live-header .nav-icon-drawing { border-color: white; }
+.centered-symbol { position: absolute; left: 0; right: 0; top: 0; bottom: 0; margin: 0; padding: 0; }
+.nav-icon-drawing { left: 7px; top: 7px; }
+.project-delete { min-width: 48px; min-height: 44px; padding: 6px 8px; margin: 0 0 0 8px; border-width: 0; background-color: transparent; color: #b63040; font-size: 15px; -unity-font-style: bold; }
+.header .title { flex-shrink: 1; }
+.project-delete-overlay { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: rgba(0,0,0,.4); align-items: center; justify-content: center; padding: 24px; }
+.project-delete-dialog { width: 100%; max-width: 360px; padding: 24px; border-radius: 16px; background-color: #fcfcfa; }
+.delete-dialog-title { font-size: 23px; -unity-font-style: bold; color: #152c25; margin-bottom: 16px; }
+.delete-dialog-actions { flex-direction: row; margin-top: 20px; }
+.delete-dialog-actions .action { flex-grow: 1; flex-basis: 0; margin: 0; min-height: 48px; padding: 10px; }
+.delete-dialog-actions .danger { margin-left: 10px; border-width: 0; background-color: #c53042; color: white; border-radius: 10px; }

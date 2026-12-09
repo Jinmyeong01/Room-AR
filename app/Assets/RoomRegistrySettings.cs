@@ -58,6 +58,7 @@ public partial class RoomPrototype
     void AddRegistrySettings(VisualElement parent)
     {
         var foldout = new Foldout { text = "서버 연결 설정", value = false };
+        if (screen == 3) foldout.AddToClassList("outlined-settings");
         parent.Add(foldout);
         var address = new TextField("서버 주소") { value = RoomRegistrySettings.BaseUrl };
         address.AddToClassList("input");
