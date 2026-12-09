@@ -203,26 +203,26 @@ public static partial class LightweightMeshPlayCheck
         var cards = Root.Query<Button>(className: "placed-choice").ToList();
         Require(Get<int>("screen") == 4 && Root.Q<Foldout>("furniture-details") == null && Root.Q<FloatField>() == null &&
             Root.Query<Button>().ToList().All(b => b.text != "수치 조정") &&
-            Root.Q<Button>("editor-delete")?.text == "선택한 가구 삭제하기",
-            "The placement editor offers the selected furniture delete action in place of numeric adjustment");
+            Root.Q<Button>("delete-" + Data.furniture[Get<int>("selected")].id)?.text == "삭제",
+            "The placement editor offers the selected furniture delete action inside the selected furniture picture");
         Require(cards.Count == Data.furniture.Count && Data.furniture.All(item =>
             PlacedFurnitureCard(item).Query<Image>().ToList().Any(image => image.sprite != null && image.sprite.name == item.catalogId)),
             "Each placed item has a separate card with its own catalog model thumbnail");
         var scroll = Root.Q<ScrollView>("placement-scroll");
         var room = Root.Q("placement-preview");
-        var delete = Root.Q<Button>("editor-delete");
+        var delete = Root.Q<Button>("delete-" + Data.furniture[Get<int>("selected")].id);
         Require(scroll != null && room.GetFirstAncestorOfType<ScrollView>() == scroll &&
             Button("평면").GetFirstAncestorOfType<ScrollView>() == scroll &&
             cards.All(c => c.GetFirstAncestorOfType<ScrollView>() == scroll) &&
-            delete.GetFirstAncestorOfType<ScrollView>() == null,
-            "The placement preview, tools and placed cards scroll together above the fixed delete action");
+            delete.GetFirstAncestorOfType<ScrollView>() == scroll,
+            "The placement preview, tools and placed cards scroll together with the selected picture delete action");
         scroll.scrollOffset = Vector2.zero; yield return Wait();
-        float footerY = delete.worldBound.center.y;
+        float footerY = Root.Q(className: "placement-footer").worldBound.center.y;
         yield return Shot("catalog-editor-placed-cards-phone");
         scroll.ScrollTo(cards.Last()); yield return Wait();
         var clip = scroll.contentViewport.worldBound;
         Require(scroll.scrollOffset.y > 40 && room.worldBound.yMax <= clip.yMin + 1 &&
-            Mathf.Abs(delete.worldBound.center.y - footerY) <= 1 && cards.Count(c => clip.Contains(c.worldBound.center)) >= 4,
+            Mathf.Abs(Root.Q(className: "placement-footer").worldBound.center.y - footerY) <= 1 && cards.Count(c => clip.Contains(c.worldBound.center)) >= 4,
             "Scrolling the placement editor shows the card grid and keeps its bottom action fixed");
         yield return Shot("catalog-editor-placed-cards-phone-scrolled");
         var twins = Data.furniture.Where(f => f.catalogId == "CHAIR-003").ToArray();
@@ -250,7 +250,7 @@ public static partial class LightweightMeshPlayCheck
         var siblingIds = Data.furniture.Where(f => f != target).Select(f => f.id).ToArray();
         string targetState = JsonUtility.ToJson(target);
         int index = Data.furniture.IndexOf(target);
-        Press(Root.Q<Button>("editor-delete")); yield return Wait();
+        Press(Root.Q<Button>("delete-" + target.id)); yield return Wait();
         Require(Get<int>("screen") == 4 && Data.furniture.Select(f => f.id).SequenceEqual(siblingIds) &&
             Root.Q<Button>("placed-" + target.id) == null && PlacedFurnitureCard(twins[0]) != null &&
             Get<List<GameObject>>("models").Count == siblingIds.Length,

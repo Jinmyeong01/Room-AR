@@ -81,7 +81,7 @@ public partial class RoomPrototype {
         Label(body, "상품 페이지 주소", "field-label");
         if (UseSellerRegistry) { RegistryLinkUI(); return; }
         var input = new TextField { value = productLink, name = "product-link-input" };
-        input.AddToClassList("input"); body.Add(input);
+        input.AddToClassList("input"); ConfigureLinkInput(input); body.Add(input);
         VisualElement resultBox = null;
         input.RegisterValueChangedCallback(e => {
             productLink = e.newValue; matchedLinkId = null; linkResult = ""; resultBox?.Clear();

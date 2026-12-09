@@ -170,7 +170,7 @@ public partial class RoomPrototype
     {
         string endpoint = RoomRegistrySettings.BaseUrl;
         var input = new TextField { value = productLink, name = "product-link-input" };
-        input.AddToClassList("input"); body.Add(input);
+        input.AddToClassList("input"); ConfigureLinkInput(input); body.Add(input);
         var search = new Button { text = "링크로 가구 찾기" };
         search.AddToClassList("action"); search.AddToClassList("primary"); body.Add(search);
         var results = Box(body, "link-result");
